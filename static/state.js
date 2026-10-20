@@ -1,0 +1,86 @@
+// Pure edit-state operations shared by the browser and Node regression tests.
+(function (root) {
+  const api = {
+    editBoundary(clip, key, value, useAutomatic = true) {
+      if (
+        useAutomatic &&
+        !clip.locked &&
+        clip.start == null &&
+        clip.end == null
+      ) {
+        clip.start = clip.detected_start;
+        clip.end = clip.detected_end;
+      }
+      clip[key] = value;
+      clip.locked = clip.start != null || clip.end != null;
+    },
+    move(clips, id, beforeId) {
+      const item = clips.find((c) => c.id === id);
+      if (!item || id === beforeId) return clips.slice();
+      const rest = clips.filter((c) => c.id !== id);
+      const index =
+        beforeId == null
+          ? rest.length
+          : rest.findIndex((c) => c.id === beforeId);
+      if (index < 0) return clips.slice();
+      rest.splice(index, 0, item);
+      return rest;
+    },
+    applyAnalysis(clip, info) {
+      clip.duration_s = info.duration_s;
+      clip.bpm = info.bpm;
+      clip.candidates = info.candidates || [];
+      clip.analysis_error = null;
+      if (!clip.locked && clip.start == null && clip.end == null) {
+        clip.detected_start = info.highlight?.start_s ?? null;
+        clip.detected_end = info.highlight?.end_s ?? null;
+        clip.analysis_version = info.analysis_version;
+      }
+      clip.analysis_warning = info.warnings?.join(" ") || "";
+    },
+    decision(clip, detect) {
+      const explicit = clip.locked || clip.start != null || clip.end != null;
+      const auto = detect === "highlight" && !explicit;
+      if (
+        auto &&
+        (clip.analysis_error ||
+          clip.detected_start == null ||
+          clip.detected_end == null)
+      ) {
+        throw new Error(
+          `No usable automatic cut for ${clip.name || clip.source}; set in/out or select Off.`,
+        );
+      }
+      return {
+        id: clip.id,
+        source: clip.source,
+        start: auto ? clip.detected_start : clip.start,
+        end: auto ? clip.detected_end : clip.end,
+        gain_db: clip.gain_db ?? 0,
+        fade_in: clip.fade_in ?? 0,
+        fade_out: clip.fade_out ?? 0,
+        detected_start: clip.detected_start,
+        detected_end: clip.detected_end,
+        locked: !!clip.locked,
+        analysis_version: clip.analysis_version || null,
+      };
+    },
+    serializable(clip) {
+      return {
+        id: clip.id,
+        source: clip.source,
+        start: clip.start,
+        end: clip.end,
+        fade_in: clip.fade_in ?? 0,
+        fade_out: clip.fade_out ?? 0,
+        gain_db: clip.gain_db ?? 0,
+        detected_start: clip.detected_start,
+        detected_end: clip.detected_end,
+        locked: !!clip.locked,
+        analysis_version: clip.analysis_version || null,
+      };
+    },
+  };
+  if (typeof module !== "undefined") module.exports = api;
+  else root.MMState = api;
+})(typeof window !== "undefined" ? window : globalThis);

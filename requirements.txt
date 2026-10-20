@@ -1,13 +1,8 @@
-# Audio I/O and DSP
-numpy>=1.26
-soundfile>=0.12
-scipy>=1.11
-
-# Analysis (silence / BPM / beat detection)
-librosa>=0.10
-
-# Loudness normalization (EBU R128)
-pyloudnorm>=0.2
-
-# Dev / tests
-pytest>=7
+# Portable supported ranges. A snapshot of the tested macOS/Python 3.14
+# environment is in requirements-lock.txt; use pyproject.toml for installation.
+numpy>=1.26,<3
+scipy>=1.11,<2
+soundfile>=0.13,<1
+librosa>=0.11,<2
+pyloudnorm==0.2.0
+pytest>=7,<10

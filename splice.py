@@ -1,205 +1,196 @@
-"""Splice engine: turn a Collection of clips into one rendered mix.
-
-This is the heart of the tool. It correctly handles:
-
-* each clip's explicit in/out (or the whole source when not set),
-* per-clip gain,
-* fade in / fade out,
-* crossfades between adjacent clips,
-* optional loudness normalization (EBU R128 via ``pyloudnorm``).
-
-It fixes the original bugs: no silent truncation when lists differ, and an
-``end`` of ``0`` is treated as a real bound rather than collapsing to the whole
-file. Everything operates on float32 numpy arrays at a shared sample rate.
-"""
+"""Stereo rendering from explicit edit decisions, with bounded gain and headroom."""
 
 from __future__ import annotations
-
 import copy
-from typing import List, Optional
-
 import numpy as np
-
-from .model import Clip, Collection
-from . import analysis, audio
+from .model import number
+from . import audio, analysis
 
 try:
     import pyloudnorm as pyln
-except Exception:  # pragma: no cover - env dependent
+except ImportError:
     pyln = None
 
 
-def _slice_array(data: np.ndarray, sr: int,
-                 start: Optional[float], end: Optional[float]) -> np.ndarray:
-    """Slice ``data`` by in/out seconds; both None returns the whole array."""
+def _slice_array(data, sr, start, end):
     n = len(data)
-    start_i = int(start * sr) if start is not None else 0
-    end_i = int(end * sr) if end is not None else n
-    start_i = max(0, min(start_i, n))
-    end_i = max(start_i, min(end_i, n))
+    start_i = round(start * sr) if start is not None else 0
+    end_i = round(end * sr) if end is not None else n
+    if not 0 <= start_i < end_i <= n:
+        raise ValueError("Clip bounds must select nonempty audio inside the source.")
     return data[start_i:end_i]
 
 
-def _apply_gain_fade(chunk: np.ndarray, sr: int, clip: Clip) -> np.ndarray:
-    out = chunk.astype(np.float32, copy=True)
-    if clip.gain_db:
-        out = out * (10.0 ** (clip.gain_db / 20.0))
-    n = len(out)
-    if clip.fade_in > 0:
-        f = int(clip.fade_in * sr)
-        f = min(f, n)
-        if f > 0:
-            ramp = np.linspace(0.0, 1.0, f, dtype=np.float32)
-            out[:f] *= ramp[:, None] if out.ndim > 1 else ramp
-    if clip.fade_out > 0:
-        f = int(clip.fade_out * sr)
-        f = min(f, n)
-        if f > 0:
-            ramp = np.linspace(1.0, 0.0, f, dtype=np.float32)
-            out[n - f:] *= ramp[:, None] if out.ndim > 1 else ramp
+def _apply_gain_fade(chunk, sr, clip):
+    out = chunk.astype(np.float32, copy=True) * (10 ** (clip.gain_db / 20))
+    # Short de-click ramps protect hard cuts; explicit longer fades take precedence.
+    for seconds, incoming in (
+        (max(0.002, clip.fade_in), True),
+        (max(0.002, clip.fade_out), False),
+    ):
+        n = min(round(seconds * sr), len(out) // 2)
+        if n > 0:
+            ramp = np.linspace(0, 1, n, dtype=np.float32)[:, None]
+            if incoming:
+                out[:n] *= ramp
+            else:
+                out[-n:] *= ramp[::-1]
     return out
 
 
-def _crossfade(a: np.ndarray, b: np.ndarray, xfade: float,
-               sr: int) -> np.ndarray:
-    """Equal-power crossfade the tail of ``a`` into ``b``, returning merged array.
+def _fade_gains(n, curve):
+    t = np.linspace(0, 1, n, dtype=np.float32)
+    if curve == "equal_power":
+        return np.cos(t * np.pi / 2)[:, None], np.sin(t * np.pi / 2)[:, None]
+    if curve == "linear":
+        return (1 - t)[:, None], t[:, None]
+    raise ValueError("Crossfade curve must be equal_power or linear.")
 
-    The overlap length is clamped to the shorter of the two clips, so no
-    silence padding is added; clips shorter than the crossfade simply merge
-    fully over their length.
-    """
-    if xfade <= 0:
-        return np.concatenate([a, b], axis=0)
-    n = int(xfade * sr)
-    n = min(n, len(a), len(b))
+
+def _crossfade(a, b, xfade, sr, curve="equal_power"):
+    a, b = audio.stereo(a), audio.stereo(b)
+    n = min(round(xfade * sr), len(a), len(b))
     if n <= 1:
-        return np.concatenate([a, b], axis=0)
-    fade_in = np.linspace(0.0, 1.0, n, dtype=np.float32)
-    fade_out = np.linspace(1.0, 0.0, n, dtype=np.float32)
-    a_tail = a[-n:] * (fade_out[:, None] if a.ndim > 1 else fade_out)
-    b_head = b[:n] * (fade_in[:, None] if b.ndim > 1 else fade_in)
-    merged_mid = a_tail + b_head
-    return np.concatenate([a[:-n], merged_mid, b[n:]], axis=0)
+        return np.concatenate([a, b])
+    outgoing, incoming = _fade_gains(n, curve)
+    return np.concatenate([a[:-n], a[-n:] * outgoing + b[:n] * incoming, b[n:]])
 
 
-def overload(
-    collection: Collection,
-    source_index: dict,
-    *,
-    sr: int = 44100,
-    normalize: bool = False,
-    target_lufs: float = -16.0,
-    crossfade_s: float = 0.0,
-) -> np.ndarray:
-    """Overlap+splice the collection into one float32 array ``(n, ch)``."""
-    if not collection.clips:
-        return np.zeros((0, 2), dtype=np.float32)
+def loudness(data, sr):
+    if pyln is None:
+        raise ValueError("Loudness normalization requires pyloudnorm.")
+    if len(data) < round(0.4 * sr) or not np.any(data):
+        return None
+    value = float(pyln.Meter(sr).integrated_loudness(data))
+    return value if np.isfinite(value) else None
 
-    chunks: List[np.ndarray] = []
-    for clip in collection.clips:
-        if clip.source not in source_index:
-            raise KeyError(f"Source {clip.source!r} not loaded")
-        full = source_index[clip.source]
-        chunk = _slice_array(full, sr, clip.start, clip.end)
-        if len(chunk) == 0:
-            continue  # empty/gapped clip; skip rather than silently truncate
-        chunks.append(_apply_gain_fade(chunk, sr, clip))
 
-    if not chunks:
-        ch = source_index[next(iter(source_index))].shape[1] if source_index else 2
-        return np.zeros((0, ch), dtype=np.float32)
-
-    if crossfade_s > 0 and len(chunks) > 1:
-        merged = chunks[0]
-        for nxt in chunks[1:]:
-            merged = _crossfade(merged, nxt, crossfade_s, sr)
-    else:
-        merged = np.concatenate(chunks, axis=0)
-
-    if normalize and pyln is not None:
-        merged = _normalize(merged, sr, target_lufs)
-    return merged.astype(np.float32, copy=False)
+def _normalize(data, sr, target_lufs, diagnostics=None):
+    arr = audio.validate(data)
+    value = loudness(arr, sr)
+    if value is None:
+        if diagnostics is not None:
+            diagnostics.append(
+                "Silent or shorter than 400 ms: loudness adjustment skipped."
+            )
+        return arr.copy()
+    gain = np.clip(target_lufs - value, -60, 12)
+    return arr * (10 ** (gain / 20))
 
 
 def render(
-    collection: Collection,
+    collection,
     sources,
     *,
-    sr: int = 44100,
-    normalize: bool = False,
-    target_lufs: float = -16.0,
-    crossfade_s: float = 0.0,
-) -> np.ndarray:
-    """Convenience wrapper: ``sources`` is a dict or a list of arrays."""
-    if isinstance(sources, dict):
-        index = sources
-    else:
-        index = {}
-        names = [c.source for c in collection.clips]
-        for name, arr in zip(names, sources):
-            index.setdefault(name, arr)
-    return overload(collection, index, sr=sr, normalize=normalize,
-                    target_lufs=target_lufs, crossfade_s=crossfade_s)
+    sr=44100,
+    normalize=False,
+    target_lufs=-16.0,
+    crossfade_s=0.0,
+    crossfade_curve="equal_power",
+    diagnostics=None,
+):
+    number(sr, "sample rate", 8000, 192000)
+    number(target_lufs, "target_lufs", -36, -5)
+    number(crossfade_s, "crossfade_s", 0, 30)
+    if crossfade_curve not in ("equal_power", "linear"):
+        raise ValueError("Invalid crossfade curve.")
+    if normalize and pyln is None:
+        raise ValueError("Loudness normalization requires pyloudnorm.")
+    if not isinstance(sources, dict):
+        sources = list(sources)
+        if len(sources) != len(collection.clips):
+            raise ValueError("One source array per clip is required.")
+        if len({c.source for c in collection.clips}) != len(collection.clips):
+            raise ValueError("Use a source dictionary for repeated source IDs.")
+        sources = {c.source: a for c, a in zip(collection.clips, sources)}
+    if len(collection.clips) > 100:
+        raise ValueError("At most 100 clips are supported.")
+    # Validate the allocation budget before copying any selected audio.
+    selected_samples = 0
+    for clip in collection.clips:
+        clip.validate()
+        if clip.source not in sources:
+            raise KeyError(f"Source {clip.source!r} not loaded")
+        selected_samples += len(
+            _slice_array(sources[clip.source], sr, clip.start, clip.end)
+        )
+    if selected_samples > 1200 * sr:
+        raise ValueError("Selected excerpts are limited to 20 minutes in total.")
+    chunks = []
+    for clip in collection.clips:
+        clip.validate()
+        if clip.source not in sources:
+            raise KeyError(f"Source {clip.source!r} not loaded")
+        chunk = audio.stereo(
+            _slice_array(sources[clip.source], sr, clip.start, clip.end)
+        )
+        if normalize:
+            chunk = _normalize(chunk, sr, target_lufs, diagnostics)
+        chunks.append(_apply_gain_fade(chunk, sr, clip))
+    if not chunks:
+        return np.zeros((0, 2), np.float32)
+    # Each overlap consumes at most half of each neighbor: no triple overlaps.
+    overlaps = [
+        max(0, min(round(crossfade_s * sr), len(a) // 2, len(b) // 2))
+        for a, b in zip(chunks, chunks[1:])
+    ]
+    overlaps = [n if n > 1 else 0 for n in overlaps]
+    total = sum(map(len, chunks)) - sum(overlaps)
+    out = np.zeros((total, 2), np.float32)
+    cursor = 0
+    for i, chunk in enumerate(chunks):
+        left = overlaps[i - 1] if i else 0
+        right = overlaps[i] if i < len(overlaps) else 0
+        if left:
+            _, fade = _fade_gains(left, crossfade_curve)
+            chunk[:left] *= fade
+        if right:
+            fade, _ = _fade_gains(right, crossfade_curve)
+            chunk[-right:] *= fade
+        cursor -= left
+        out[cursor : cursor + len(chunk)] += chunk
+        cursor += len(chunk)
+    if normalize:
+        out = _normalize(out, sr, target_lufs, diagnostics)
+    peak = float(np.max(np.abs(out)))
+    if peak > 10 ** (-1 / 20) and diagnostics is not None:
+        diagnostics.append(
+            "Uniform attenuation applied for -1 dBFS sample-peak headroom; LUFS target may not be reached."
+        )
+    return audio.peak_safe(out).astype(np.float32)
+
+
+# Kept for external callers of the old engine name.
+overload = render
 
 
 def auto_splice_clip(
-    clip: Clip,
-    data: np.ndarray,
+    clip,
+    data,
     *,
-    sr: int = 44100,
-    detect: str = "off",
-    bpm: Optional[float] = None,
-    min_silence_ms: int = 500,
-    before_s: float = 2.5,
-    after_s: float = 1.0,
-) -> Clip:
-    """Suggest splice bounds for a clip (returns a copy, does not mutate).
-
-    detect modes:
-      "off"       -> leave as-is
-      "silence"   -> trim leading/trailing silence
-      "beat"      -> snap to beat-aligned in/out
-      "highlight" -> single loudest crescendo window (best part of the track)
-    """
+    sr=44100,
+    detect="off",
+    bpm=None,
+    min_silence_ms=500,
+    before_s=8.0,
+    after_s=8.0,
+    mode="balanced",
+):
     out = copy.deepcopy(clip)
-    dur = audio.duration_s(data, sr)
-
-    if detect == "off":
+    if out.locked or out.is_explicit() or detect == "off":
         return out
-
     if detect == "silence":
-        spans = analysis.detect_silence(data, sr, min_silence_ms=min_silence_ms)
-        if spans and spans[0][0] < 0.25:
-            out.detected_start = spans[0][1]
-        if spans and spans[-1][1] > dur - 0.25:
-            out.detected_end = spans[-1][0]
-        return out
-
-    if detect == "beat":
-        beats = analysis.detect_beats(data, sr, bpm=bpm)
-        if beats:
-            out.detected_start = beats[0]
-            out.detected_end = beats[-1]
-        return out
-
-    if detect == "highlight":
-        win = analysis.highlight_window(
-            data, sr, before_s=before_s, after_s=after_s)
+        a, b = audio.trim_silence_edges(data, sr)
+        out.detected_start, out.detected_end = a / sr, b / sr
+    elif detect == "beat":
+        beats = analysis.detect_beats(data, sr, bpm)
+        if len(beats) >= 2:
+            out.detected_start, out.detected_end = beats[0], beats[-1]
+    elif detect == "highlight":
+        win = analysis.highlight_window(data, sr, before_s, after_s, mode=mode)
         if win:
             out.detected_start, out.detected_end = win
-        return out
-
+            out.analysis_version = analysis.ANALYSIS_VERSION
+    else:
+        raise ValueError("Unknown detection mode.")
     return out
-
-
-def _normalize(data: np.ndarray, sr: int, target_lufs: float) -> np.ndarray:
-    if pyln is None or len(data) == 0:
-        return data
-    try:
-        arr = np.asarray(data, dtype=np.float32)
-        meter = pyln.Meter(sr)
-        lufs = float(meter.integrated_loudness(arr))
-        gain_db = target_lufs - lufs
-        return arr * (10.0 ** (gain_db / 20.0))
-    except Exception:
-        return data

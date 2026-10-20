@@ -6,4 +6,4 @@ crossfades, gain, and loudness normalization — while still allowing the user t
 set explicit in/out points.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

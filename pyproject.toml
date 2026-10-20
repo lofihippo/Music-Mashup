@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "musicmashup"
+version = "0.3.0"
+description = "Local musical-passage selection and medley rendering"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = ["numpy>=1.26,<3", "scipy>=1.11,<2", "soundfile>=0.13,<1", "librosa>=0.11,<2", "pyloudnorm==0.2.0"]
+
+[project.optional-dependencies]
+test = ["pytest>=7,<10"]
+
+[project.scripts]
+musicmashup = "musicmashup.server:main"
+musicmashup-cli = "musicmashup.cli:main"
+
+[tool.setuptools]
+packages = ["musicmashup"]
+package-dir = {musicmashup = "."}
+
+[tool.setuptools.package-data]
+musicmashup = ["static/*.html", "static/*.css", "static/*.js", "static/assets/*.png"]

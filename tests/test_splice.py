@@ -26,12 +26,12 @@ def test_slices_in_out():
 
 
 def test_end_zero_is_respected_not_whole():
-    # end=0.0 is a real bound (empty), not "use the whole file".
+    # end=0.0 is rejected as an empty/reversed cut, never treated as the whole file.
     a = make_tone(3.0)
     c = Collection(name="t")
     c.add(Clip(source="a", start=1.0, end=0.0))
-    out = splice.render(c, {"a": a})
-    assert out.shape[0] == 0
+    with pytest.raises(ValueError, match="end must be after"):
+        splice.render(c, {"a": a})
 
 
 def test_mismatched_lists_no_truncation():
@@ -83,14 +83,14 @@ def test_empty_collection_returns_zeros():
     assert out.shape[0] == 0
 
 
-def test_skip_gapped_clip():
+def test_reject_gapped_clip():
     a = make_tone(1.0)
     b = make_tone(1.0)
     c = Collection(name="t")
     c.add(Clip(source="a"))
     c.add(Clip(source="b", start=5.0, end=5.0))  # empty slice
-    out = splice.render(c, {"a": a, "b": b})
-    assert out.shape[0] == a.shape[0]  # only the first contributes
+    with pytest.raises(ValueError, match="end must be after"):
+        splice.render(c, {"a": a, "b": b})
 
 
 # ---- highlight / best-part auto-splice -------------------------------------
@@ -118,9 +118,9 @@ def test_highlight_window_before_after():
     burst = 5.0
     data = make_crescendo_burst(8.0, sr=sr, burst_center_s=burst)
     start, end = analysis.highlight_window(data, sr, before_s=2.5, after_s=1.0)
-    # starts ~2.5s before peak, ends ~1s after (clamped to clip bounds)
-    assert abs((burst - start) - 2.5) < 0.3
-    assert abs((end - burst) - 1.0) < 0.3
+    # Legacy before/after parameters now specify total target passage length.
+    assert start < burst < end
+    assert end - start == pytest.approx(3.5, abs=0.5)
 
 
 def test_auto_splice_highlight_sets_bounds():
@@ -146,8 +146,12 @@ def test_highlight_renders_short_window():
     c.add(Clip(source="b"))
     data2 = make_crescendo_burst(6.0, sr=sr, burst_center_s=3.5)
     # render with highlight detect applied
-    auto_a = splice.auto_splice_clip(Clip(source="a"), data, sr=sr, detect="highlight")
-    auto_b = splice.auto_splice_clip(Clip(source="b"), data2, sr=sr, detect="highlight")
+    auto_a = splice.auto_splice_clip(
+        Clip(source="a"), data, sr=sr, detect="highlight", before_s=2.5, after_s=1
+    )
+    auto_b = splice.auto_splice_clip(
+        Clip(source="b"), data2, sr=sr, detect="highlight", before_s=2.5, after_s=1
+    )
     # transfer detected bounds to start/end (as the CLI/server does)
     for a in (auto_a, auto_b):
         a.start = a.detected_start
