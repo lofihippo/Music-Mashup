@@ -4,10 +4,10 @@ A local tool for selecting passages from songs and joining them into a medley.
 Use automatic suggestions or exact in/out times, arrange the excerpts, then
 render with crossfades and optional loudness normalization.
 
-Version 0.3 improves audio correctness, persistent editing state, and passage
-selection. The existing interface remains in place; proposed redesigns are
-review concepts only. See [implementation notes](docs/IMPLEMENTATION.md) for
-review findings, fixes, and remaining work.
+The Edit Desk interface combines a Track Library, real source waveforms,
+passage settings, and an ordered mix queue. See [implementation notes](docs/IMPLEMENTATION.md)
+for the audio/state improvements and [Edit Desk notes](docs/EDIT-DESK.md)
+for the interface and embedded artwork support.
 
 ## Run locally
 
@@ -32,24 +32,39 @@ No cloud service, ffmpeg executable, or downloaded model weights are required.
 
 ## Editing
 
-1. Upload songs. Invalid files report individual errors.
-2. Expand **Arrange & edit**. Automatic Start/End suggestions appear there.
-3. Drag clips or use the up/down buttons. Both change actual render order.
-4. Editing either boundary makes the cut manual and preserves the other displayed
-   boundary. Clear both bounds to return to automatic selection. With detection
-   Off, blank Start means the beginning and blank End means the source end.
-5. Set excerpt duration, crossfade, gain/fades, and normalization; render/download.
+1. **Import songs**. Valid imports enter the library and queue. Embedded cover art,
+   title, artist, and album are read locally; missing artwork uses a colorful fallback.
+2. Select a track in **Track Library**, or select an excerpt in **Mix Queue**.
+   The overview shows where its cut falls in the song; the larger waveform shows
+   the kept range and neighboring audio.
+3. Select **Balanced**, **Energy**, **Build → release**, or **Repeated passage**
+   to request a new suggestion. **Find another passage** chooses an alternative
+   when available. These actions intentionally replace the selected cut.
+4. Adjust **Start**, **End**, or **Excerpt length** for a manual cut. Changes
+   immediately update the waveform and queued excerpt. **Use whole track** selects
+   the complete source. **Play excerpt** auditions the source between the chosen
+   boundaries (browser preview is not the normalized/faded final render).
+5. Drag queue cards onto another card's left/right half, or use their up/down
+   buttons. Remove an excerpt with its queue ×; its source stays in the library.
+   **Auto-queue all** appends missing tracks once and keeps existing edits/order.
+6. **Crossfade for all tracks** controls every join. The visible overlap and mix
+   length account for the cap at half of each adjacent clip. Zero disables overlap.
+   Individual fades and gain are under **Track fades & gain**.
+7. Set normalization in **Mix options**, then **Render mashup** and download the WAV.
+   Editing afterward marks the previous export as out of date.
 
-The current browser uses the balanced detector's first candidate. Candidate
-comparison, intent selection, source audition, undo/redo, and waveform editing
-are deferred to UI work. The API exposes candidate alternatives now.
-Changing excerpt duration reselects automatic cuts; manual cuts remain unchanged.
 Automatic bounds are committed for rendering so export uses the times shown.
+The default excerpt setting applies to new/unresolved automatic selections;
+it does not overwrite existing cuts. Undo/redo remains deferred.
 
 Project/source metadata survives server restarts in `work/state.json`. The browser
 keeps the session ID and a local edit snapshot. Clearing browser storage loses
 that session reference; there is not yet a project-picker/recovery UI. Use one
 server process per work directory and one editing tab per project.
+Unqueued draft edits and selected-track preferences are kept in this browser;
+queued edit decisions are also saved on the server. Existing v2 browser projects
+are migrated when first opened in Edit Desk. Source preview support depends on
+the browser's audio codecs; rendering still uses the server's supported formats.
 
 ## How Best Parts works
 

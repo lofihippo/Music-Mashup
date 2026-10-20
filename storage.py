@@ -12,7 +12,7 @@ import threading
 import time
 import uuid
 import numpy as np
-from . import audio, analysis
+from . import audio, analysis, metadata
 
 MAX_SESSION_BYTES = 1024**3
 MAX_STORAGE_BYTES = 4 * 1024**3
@@ -115,11 +115,7 @@ class Store:
                 )
                 session["uploads"][uid] = record
                 self.save()
-                return {
-                    k: v
-                    for k, v in record.items()
-                    if k not in ("file", "decoded", "hash")
-                }
+                return self.public_source(record)
             except Exception:
                 if uid is not None:
                     session["uploads"].pop(uid, None)
@@ -153,17 +149,63 @@ class Store:
                 atomic_json(path, result)
         return result
 
+    def media_metadata(self, record):
+        """Also lazily backfill existing uploads from earlier app versions."""
+        key = f"{record['hash']}-{metadata.VERSION}"
+        path = self.cache / (key + ".json")
+        with self.lock:
+            if path.exists():
+                return json.loads(path.read_text())
+            info, cover = metadata.read(self.uploads / record["file"])
+            if cover and self.disk_bytes() + len(cover) + 4096 <= MAX_STORAGE_BYTES:
+                target = self.cache / (key + ".jpg")
+                tmp = target.with_suffix(".tmp")
+                try:
+                    tmp.write_bytes(cover)
+                    tmp.replace(target)
+                finally:
+                    tmp.unlink(missing_ok=True)
+            else:
+                info["artwork"] = False
+            if self.disk_bytes() + 4096 <= MAX_STORAGE_BYTES:
+                atomic_json(path, info)
+            return info
+
+    def public_source(self, record):
+        return {
+            **{k: v for k, v in record.items() if k not in ("file", "decoded", "hash")},
+            **self.media_metadata(record),
+        }
+
+    def artwork(self, sid, uid):
+        record = self.source(sid, uid)
+        if not self.media_metadata(record)["artwork"]:
+            raise KeyError("No embedded cover for this track.")
+        return self.cache / f"{record['hash']}-{metadata.VERSION}.jpg"
+
+    def waveform(self, sid, uid):
+        record = self.source(sid, uid)
+        path = self.cache / f"{record['hash']}-waveform-v1.json"
+        with self.lock:
+            if path.exists():
+                return json.loads(path.read_text())
+            data = self.data(sid, uid)
+            count = min(2400, len(data))
+            edges = np.linspace(0, len(data), count + 1, dtype=int)
+            # Per-channel absolute peak avoids cancellation; each chunk bounds memory.
+            peaks = [
+                round(float(np.max(np.abs(data[a:b]))), 5)
+                for a, b in zip(edges[:-1], edges[1:])
+            ]
+            value = dict(duration_s=record["duration_s"], peaks=peaks)
+            if self.disk_bytes() + 64_000 <= MAX_STORAGE_BYTES:
+                atomic_json(path, value)
+            return value
+
     def project(self, sid):
         with self.lock:
             session = self.state["sessions"].get(sid, {"uploads": {}, "project": None})
-            uploads = [
-                {
-                    k: v
-                    for k, v in record.items()
-                    if k not in ("file", "decoded", "hash")
-                }
-                for record in session["uploads"].values()
-            ]
+            uploads = [self.public_source(record) for record in session["uploads"].values()]
             return dict(project=copy.deepcopy(session["project"]), uploads=uploads)
 
     def save_project(self, sid, project):

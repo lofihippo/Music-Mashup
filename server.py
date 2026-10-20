@@ -197,6 +197,13 @@ class Handler(BaseHTTPRequestHandler):
             )
         elif path == "/project":
             self._send_json(_get_store().project(self._session()))
+        elif path.startswith("/waveform/"):
+            self._send_json(_get_store().waveform(self._session(), path.removeprefix("/waveform/")))
+        elif path.startswith("/artwork/"):
+            self._serve_file(
+                _get_store().artwork(self._session(), path.removeprefix("/artwork/")),
+                "image/jpeg",
+            )
         elif path.startswith("/audio/"):
             name = path.removeprefix("/audio/")
             if not _get_store().owns_output(self._session(), name):

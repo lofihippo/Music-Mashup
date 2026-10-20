@@ -1,6 +1,41 @@
 // Pure edit-state operations shared by the browser and Node regression tests.
 (function (root) {
   const api = {
+    queueMissing(clips, sources, createClip) {
+      const seen = new Set(clips.map(c => c.source));
+      const result = clips.slice();
+      for (const source of sources) {
+        if (!seen.has(source.id) && result.length < 100) {
+          result.push(createClip(source));
+          seen.add(source.id);
+        }
+      }
+      return result;
+    },
+    range(clip, detect = "highlight") {
+      const d = api.decision(clip, detect);
+      const start = d.start ?? 0, end = d.end ?? clip.duration_s;
+      if (!Number.isFinite(start) || !Number.isFinite(end) ||
+          start < 0 || end <= start || end > clip.duration_s + 0.0001)
+        throw new Error("Choose a valid start and end within the track.");
+      return { start, end, length: end - start };
+    },
+    timing(clips, detect, crossfade, sampleRate = 44100) {
+      const lengths = clips.map(c => {
+        const r = api.range(c, detect);
+        return Math.round(r.end * sampleRate) - Math.round(r.start * sampleRate);
+      });
+      const overlaps = lengths.slice(1).map((length, i) => {
+        const n = Math.min(Math.round(crossfade * sampleRate),
+          Math.floor(lengths[i] / 2), Math.floor(length / 2));
+        return n > 1 ? n : 0;
+      });
+      return {
+        overlaps: overlaps.map(n => n / sampleRate),
+        duration: (lengths.reduce((a, b) => a + b, 0) -
+          overlaps.reduce((a, b) => a + b, 0)) / sampleRate,
+      };
+    },
     editBoundary(clip, key, value, useAutomatic = true) {
       if (
         useAutomatic &&

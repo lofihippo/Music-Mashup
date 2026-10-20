@@ -8,7 +8,7 @@ version = "0.3.0"
 description = "Local musical-passage selection and medley rendering"
 requires-python = ">=3.10"
 license = "MIT"
-dependencies = ["numpy>=1.26,<3", "scipy>=1.11,<2", "soundfile>=0.13,<1", "librosa>=0.11,<2", "pyloudnorm==0.2.0"]
+dependencies = ["numpy>=1.26,<3", "scipy>=1.11,<2", "soundfile>=0.13,<1", "librosa>=0.11,<2", "pyloudnorm==0.2.0", "mutagen>=1.47,<2", "Pillow>=11,<13"]
 
 [project.optional-dependencies]
 test = ["pytest>=7,<10"]

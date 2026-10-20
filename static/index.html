@@ -3,76 +3,97 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
   <title>Music Mashup</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <header class="centered-header">
-    <h1>Music Mashup</h1>
-    <p class="tagline">Splice a series of songs into a continuous mix.</p>
-  </header>
-
-  <main>
-    <section class="card collapsible">
-      <button class="collapsible-head" type="button" data-collapse="#sec1">
-        <span class="chev">▸</span>
-        <span>1. Add songs</span>
-      </button>
-      <div id="sec1" class="collapsible-body">
-        <input type="file" id="files" multiple
-               accept="audio/*,.mp3,.wav,.flac,.ogg,.aiff,.m4a,.aac,.opus,.wma" />
-        <button id="uploadBtn" class="primary">Upload</button>
-        <ul id="uploadList" class="list"></ul>
+  <main class="desk">
+    <header class="chrome">
+      <h1>MUSIC MASHUP</h1>
+      <div class="import-controls">
+        <input type="file" id="files" multiple accept="audio/*" aria-label="Choose songs to import" />
+        <button id="uploadBtn">Import songs</button>
       </div>
-    </section>
-
-    <section class="card collapsible">
-      <button class="collapsible-head" type="button" data-collapse="#sec2">
-        <span class="chev">▸</span>
-        <span>2. Arrange &amp; edit the series</span>
-      </button>
-      <div id="sec2" class="collapsible-body">
-        <p class="hint">Drag clips to reorder. Set explicit in/out, fades and gain.</p>
-        <ul id="clipList" class="list clips"></ul>
-        <p id="clipsEmpty" class="muted">Add songs above to begin.</p>
+    </header>
+    <div class="project-bar">
+      <label class="project-name"><span class="sr-only">Mix name</span><input id="mixName" value="My Mix" maxlength="200" /></label>
+      <span id="sourceCount">0 tracks</span>
+    </div>
+    <aside class="library" aria-label="Track Library">
+      <div class="section-head"><h2>TRACK LIBRARY</h2><button id="queueAll">Auto-queue all</button></div>
+      <p id="libraryEmpty" class="empty">Import your songs to get started.</p>
+      <ul id="uploadList"></ul>
+    </aside>
+    <section class="editor" aria-label="Selected track">
+      <div class="editor-heading">
+        <div id="selectedArt" class="cover large-cover" aria-hidden="true"></div>
+        <div><span id="sourceInfo" class="eyebrow">NO TRACK SELECTED</span><h2 id="trackTitle">Choose a track</h2><p id="trackArtist"></p></div>
       </div>
-    </section>
-
-    <section class="card collapsible">
-      <button class="collapsible-head" type="button" data-collapse="#sec3">
-        <span class="chev">▸</span>
-        <span>3. Mix options</span>
-      </button>
-      <div id="sec3" class="collapsible-body">
-        <label>Crossfade (s): <input type="number" id="crossfade" value="0.5" step="0.1" min="0" /></label>
-        <label>Auto-splice mode:
-          <select id="detect">
-            <option value="highlight">Best Parts (Musical passages)</option>
-            <option value="off">Off (use explicit in/out)</option>
-          </select>
-        </label>
-        <p class="hint">
-          "Best Parts" ranks sustained energy, builds, repeated patterns, and
-          estimated musical boundaries. Proposed cuts appear in Start/End;
-          editing either boundary preserves your manual choice. Scores are
-          suggestions, not confirmed chorus labels.
-        </p>
-        <label>Excerpt length (s): <input type="number" id="beforeS" value="16" step="0.5" min="0.5" max="120" /></label>
-        <input type="hidden" id="afterS" value="0" />
-        <label><input type="checkbox" id="normalize" checked /> Normalize loudness (EBU R128)</label>
-        <label>Target LUFS: <input type="number" id="targetLufs" value="-16" step="1" /></label>
-        <button id="renderBtn" class="primary">Render mashup</button>
-        <div id="status" class="status" role="status" aria-live="polite"></div>
+      <p id="waveStatus" class="muted" role="status">Your waveform will appear here.</p>
+      <svg id="overview" class="overview" role="img" aria-label="Full-track waveform"></svg>
+      <div id="overviewTicks" class="ticks"></div>
+      <div class="range-readout"><output id="rangeLabel">— → —</output><output id="durationLabel">— SEC KEPT</output></div>
+      <svg id="waveform" class="waveform" role="img" aria-label="Selected excerpt waveform"></svg>
+      <div id="zoomTicks" class="ticks"></div>
+      <div class="wave-key"><span>Highlighted: kept audio</span><span id="overlapHint">Striped edges: crossfade</span></div>
+      <div class="audition">
+        <button id="previewBtn" disabled>Play excerpt</button>
+        <audio id="sourcePlayer" controls preload="metadata" aria-label="Source track preview"></audio>
       </div>
+      <p id="analysisReason" class="muted"></p>
     </section>
-
-    <section class="card" id="resultCard" hidden>
-      <h2>Result</h2>
-      <audio id="player" controls></audio>
-      <a id="download" class="button" download>Download</a>
+    <aside class="controls" aria-label="Excerpt settings">
+      <h2>CHOOSE THE MOMENT</h2>
+      <div class="intents" role="group" aria-label="Passage intent">
+        <button data-intent="balanced" aria-pressed="true" title="Balance sustained loudness, builds, repetition and boundaries">Balanced</button>
+        <button data-intent="energy" aria-pressed="false" title="Find sustained intensity">Energy</button>
+        <button data-intent="build" aria-pressed="false" title="Find an energy rise with a payoff">Build → release</button>
+        <button data-intent="hook" aria-pressed="false" title="Find a recurring musical pattern">Repeated passage</button>
+      </div>
+      <label class="setting">Excerpt length (s)<input id="excerptLength" type="number" min="0.05" step="any" value="16" required /></label>
+      <input id="lengthSlider" type="range" min="0.05" max="120" step="0.05" value="16" aria-label="Excerpt length in seconds" />
+      <label class="setting">Start (s)<input id="start" type="number" min="0" step="any" value="0" required /></label>
+      <input id="startSlider" type="range" min="0" max="0" step="0.01" value="0" aria-label="Excerpt start in seconds" />
+      <label class="setting">End (s)<input id="end" type="number" min="0" step="any" value="16" required /></label>
+      <p id="cutError" class="error" role="alert"></p>
+      <button id="suggestBtn">Find another passage</button>
+      <button id="wholeBtn">Use whole track</button>
+      <button id="addBtn" class="primary">Add to queue</button>
+      <details class="clip-options">
+        <summary>Track fades &amp; gain</summary>
+        <label class="setting">Fade in (s)<input id="fadeIn" type="number" min="0" max="1200" step="0.1" value="0" required /></label>
+        <label class="setting">Fade out (s)<input id="fadeOut" type="number" min="0" max="1200" step="0.1" value="0" required /></label>
+        <label class="setting">Gain (dB)<input id="gain" type="number" min="-60" max="24" step="0.5" value="0" required /></label>
+      </details>
+    </aside>
+    <section class="sequence" aria-label="Mix queue">
+      <div class="section-head"><h2>MIX QUEUE</h2><span id="queueCount">0 excerpts</span></div>
+      <p id="clipsEmpty" class="empty">Add tracks individually or choose Auto-queue all.</p>
+      <ol id="clipList"></ol>
+      <div class="mix-total"><span>MIX LENGTH</span><output id="mixLength">00:00.0</output></div>
     </section>
+    <section class="mix-settings" aria-label="Mix settings">
+      <div><h2>CROSSFADE FOR ALL TRACKS</h2><span id="transitionCount" class="muted">0 transitions</span></div>
+      <label class="crossfade-setting">Overlap (s)<input id="crossfade" type="number" value="0.5" step="0.1" min="0" max="30" required /><input id="crossfadeSlider" type="range" min="0" max="30" step="0.1" value="0.5" aria-label="Crossfade for all tracks in seconds" /></label>
+      <button id="renderBtn" class="primary">Render mashup</button>
+      <details class="export-options">
+        <summary>Mix options</summary>
+        <div class="option-fields">
+          <label><input type="checkbox" id="normalize" checked /> Normalize loudness</label>
+          <label>Target LUFS<input type="number" id="targetLufs" value="-16" step="1" min="-36" max="-5" required /></label>
+          <label>Untrimmed tracks<select id="detect"><option value="highlight">Find best parts</option><option value="off">Use whole track</option></select></label>
+          <label>Default excerpt (s)<input type="number" id="beforeS" value="16" step="0.5" min="0.5" max="120" required /></label>
+        </div>
+      </details>
+    </section>
+    <section id="resultCard" class="result" hidden aria-label="Rendered mix">
+      <div class="section-head"><h2>RENDERED MIX</h2><a id="download" class="button" download>Download WAV</a></div>
+      <audio id="player" controls aria-label="Rendered mix playback"></audio>
+      <p id="renderDetails" class="muted"></p>
+    </section>
+    <footer><div id="status" class="status" role="status" aria-live="polite">Ready to import.</div></footer>
   </main>
-
   <script src="/state.js"></script>
   <script src="/app.js"></script>
 </body>

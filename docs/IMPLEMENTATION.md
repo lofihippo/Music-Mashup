@@ -1,5 +1,8 @@
 # Audio and state update — 2026-10-19
 
+**Interface follow-up:** The original UI scope below is historical. The approved
+Edit Desk GUI has now been implemented; see [Edit Desk notes](EDIT-DESK.md).
+
 ## Scope and version preservation
 
 Original local main commit `156bd4c` is preserved by local branch `v1`.

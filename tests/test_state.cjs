@@ -68,3 +68,25 @@ test("manual edits with detection off do not commit hidden automatic bounds", ()
   assert.equal(c.end, null);
   assert.equal(state.decision(c, "off").end, null);
 });
+test("auto queue appends missing sources once without changing edits or order", () => {
+  const a = {...clip(), start: 0, end: 2, locked: true};
+  const sources = [{id:"b"}, {id:"a"}, {id:"c"}, {id:"b"}];
+  const create = f => ({...clip(), id:"clip-"+f.id, source:f.id});
+  const all = state.queueMissing([a], sources, create);
+  assert.deepEqual(all.map(c => c.source), ["a", "b", "c"]);
+  assert.equal(all[0], a);
+  assert.deepEqual(state.queueMissing(all, sources, create), all);
+});
+test("queue duration and overlaps reflect half-shorter clipping and zero overlap", () => {
+  const a = {...clip(), duration_s: 30, start: 0, end: 10, locked: true};
+  const b = {...a, id:"b", start: 2, end: 4};
+  assert.deepEqual(state.timing([a,b], "highlight", 4), {duration:11, overlaps:[1]});
+  assert.deepEqual(state.timing([a,b], "highlight", 0), {duration:12, overlaps:[0]});
+  assert.throws(() => state.range({...a, end:31}), /valid start/);
+});
+test("waveform range uses the same automatic/manual decisions as export", () => {
+  const c = {...clip(), duration_s: 180};
+  assert.deepEqual(state.range(c), {start:10, end:26, length:16});
+  state.editBoundary(c, "start", 0);
+  assert.deepEqual(state.range(c), {start:0, end:26, length:26});
+});
