@@ -8,13 +8,20 @@ the right, and the mix queue below. Smaller screens reflow the panels.
 ## Audio and state
 
 - Real waveforms use up to 12,000 peak/RMS bins from the decoded stereo cache.
-  Continuous filled paths replace wide bars; a solid RMS body reveals sustained
-  energy beneath the peak outline. A windowed FFT sums channel power before
-  measuring bass (<250 Hz), mids (250–4,000 Hz), and treble (>4,000 Hz).
-  Square-root band power mixes orange/purple/cyan colors without canceling
-  opposite-phase stereo. Overview and zoom share the same source-relative scale.
-  The versioned cache backfills older sources on demand. These are audio envelopes,
-  not individual sample oscillations or semantic verse/chorus labels.
+  A solid RMS body reveals sustained energy beneath a thin peak outline. Both
+  views use the track's stable color and the same source-relative scale. Channel
+  power preserves opposite-phase stereo. The versioned cache backfills older
+  sources on demand. Frequency colors and their FFT calculations were removed.
+  These envelopes are not semantic verse/chorus labels.
+- Pointer gestures trim either boundary, move a selection, or draw a new range.
+  The edited view freezes its time scale during the gesture. Pointer cancellation
+  and Escape restore the original cut; successful edits become manual decisions.
+  Handles expose keyboard-accessible sliders with fine/coarse adjustment.
+- Pointer-based card reordering works in the library and queue. Touch uses the
+  grip so ordinary swipes can still scroll. Arrow buttons provide an alternative.
+  Library order is saved on the server and in the browser snapshot. Queue order
+  determines library first appearance; a library move groups that source's clips.
+  Unqueued sources do not become queued just by moving them.
 - Both waveform views outline the selected snippet and track the native audio
   playhead. Animation frames update playback position, with media events as a
   fallback; the source player seeks to the selected endpoint when audition ends.
@@ -85,9 +92,15 @@ zero-overlap WAV rendering, reload persistence, excerpt playback, and 375/900px
 responsive layouts. The test project was isolated from the user's work folder.
 
 Waveform/download follow-up: 86 Python tests and 8 Node tests pass, including
-all advertised encoders, foreign-session denial, invalid formats, and spectral
-color/RMS checks using opposite-phase tones and silence. Browser checks with
+all advertised encoders, foreign-session denial, invalid formats, and waveform
+RMS checks using opposite-phase tones and silence. Browser checks with
 No Money and All My Friends verified Browse→Import, real covers, synchronized
 playheads, a 0.5-second snippet stopping at its endpoint, rendering, and a named
 MP3 download that decoded as 30.3 seconds of 44.1 kHz stereo. Desktop and 375px
 layouts were inspected in a separate project.
+
+Current interaction update: 87 Python tests and 10 Node tests pass. Browser checks
+verified start/end dragging, whole-selection movement, drawing a new overview
+range, keyboard endpoint adjustment, pointer reordering from either list, and
+preserved cuts/order after reload. Desktop/mobile screenshots in `docs/images/`
+show the current app. Test audio remains local and is not included in the repo.

@@ -175,3 +175,17 @@ def test_processing_capacity_returns_busy(server_client):
     finally:
         server._jobs.release()
         server._jobs.release()
+
+
+def test_library_order_persists_and_rejects_foreign_sources(server_client, monkeypatch):
+    a = _upload(server_client, _tone_wav(), sid="s")["uploads"][0]["id"]
+    b = _upload(server_client, _tone_wav(), sid="s")["uploads"][0]["id"]
+    foreign = _upload(server_client, _tone_wav(), sid="other")["uploads"][0]["id"]
+    post(server_client, "/project", {"clips": [], "library_order": [b,a]})
+    monkeypatch.setattr(server, "_store", None)
+    with get(server_client, "/project") as response:
+        assert json.loads(response.read())["project"]["library_order"] == [b,a]
+    for order, status in [([foreign],404),([a,a],400),([{}],400),("wrong",400)]:
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            post(server_client, "/project", {"clips": [], "library_order": order})
+        assert exc.value.code == status

@@ -17,6 +17,7 @@
     </div>
     <aside class="library" aria-label="Track Library">
       <div class="section-head"><h2>TRACK LIBRARY</h2><button id="queueAll">Auto-queue all</button></div>
+      <p class="reorder-hint">Click to select. Drag or use ↑ ↓ to reorder both lists.</p>
       <div class="import-controls">
         <input type="file" id="files" class="sr-only" multiple accept="audio/*" aria-label="Choose songs to import" tabindex="-1" />
         <button id="browseBtn">1. Browse songs</button>
@@ -33,12 +34,13 @@
       </div>
       <p id="waveStatus" class="muted" role="status">Your waveform will appear here.</p>
       <div class="wave-heading"><span>FULL TRACK</span><span>Outlined region = selected snippet</span></div>
-      <svg id="overview" class="overview" role="img" aria-label="Full-track waveform"></svg>
+      <svg id="overview" class="overview" role="group" aria-label="Full-track waveform"></svg>
       <div id="overviewTicks" class="ticks"></div>
       <div class="range-readout"><output id="rangeLabel">— → —</output><output id="durationLabel">— SEC KEPT</output></div>
-      <svg id="waveform" class="waveform" role="img" aria-label="Selected excerpt waveform"></svg>
+      <svg id="waveform" class="waveform" role="group" aria-label="Selected excerpt waveform"></svg>
       <div id="zoomTicks" class="ticks"></div>
-      <div class="wave-key"><span class="frequency-key"><i></i> Bass · mids · treble</span><span>Solid: average energy · outline: peaks</span><span id="overlapHint">Striped edges: crossfade</span></div>
+      <p class="wave-help">Drag the ends to trim, inside to move, or outside to draw a new snippet. Focus an end and use ← → for fine adjustments.</p>
+      <div class="wave-key"><span>Solid: average energy · outline: peaks</span><span id="overlapHint">Striped edges: crossfade</span></div>
       <p id="playbackPosition" class="playback-position">Play excerpt to follow the playhead on both waveforms.</p>
       <div class="audition">
         <button id="previewBtn" disabled>Play excerpt</button>
@@ -72,6 +74,7 @@
     </aside>
     <section class="sequence" aria-label="Mix queue">
       <div class="section-head"><h2>MIX QUEUE</h2><span id="queueCount">0 excerpts</span></div>
+      <p class="reorder-hint">Click to edit. Drag or use ↑ ↓ to reorder here or in the Track Library.</p>
       <p id="clipsEmpty" class="empty">Add tracks individually or choose Auto-queue all.</p>
       <ol id="clipList"></ol>
       <div class="mix-total"><span>MIX LENGTH</span><output id="mixLength">00:00.0</output></div>

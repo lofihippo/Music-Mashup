@@ -15,7 +15,7 @@ const colors = [
   ["#ac407c", "#ed9fc9"], ["#537b25", "#b5d881"],
 ];
 let saveTimer, saveChain = Promise.resolve(), sourceId = null, auditionEnd = null;
-let draggedId = null, renderedMaster = null;
+let listDrag = null, suppressClickUntil = 0, renderedMaster = null, waveDrag = null, waveFrame = null;
 const numeric = (selector, fallback) =>
   $(selector).value === "" ? fallback : Number($(selector).value);
 const selected = () => state.clips.find(c => c.id === state.selected) ||
@@ -49,7 +49,7 @@ function settings() {
 }
 function snapshot() {
   return { name: $("#mixName").value || "My Mix",
-    clips: state.clips.map(core.serializable), settings: settings() };
+    clips: state.clips.map(core.serializable), library_order: state.files.map(f => f.id), settings: settings() };
 }
 function writeLocal() {
   const project = { ...snapshot(), session: state.session,
@@ -90,7 +90,7 @@ function timing() {
   catch { return null; }
 }
 function palette(el, file) {
-  const index = Math.max(0, state.files.findIndex(f => f.id === file?.id));
+  const index = [...(file?.id || "")].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0);
   const [light, dark] = colors[index % colors.length];
   el.style.setProperty("--track", `light-dark(${light},${dark})`);
   el.style.setProperty("--art", dark);
@@ -99,7 +99,7 @@ function cover(el, file) {
   palette(el, file); el.replaceChildren();
   if (file?.artwork) {
     const image = document.createElement("img");
-    image.alt = ""; image.loading = "lazy"; image.src = url("artwork", file.id);
+    image.alt = ""; image.draggable = false; image.loading = "lazy"; image.src = url("artwork", file.id);
     image.addEventListener("error", () => image.remove(), { once: true });
     el.append(image);
   }
@@ -116,6 +116,11 @@ function button(text, label, action) {
 }
 function setBusy(value) { state.busy = value; updateDisabled(); }
 function updateDisabled() {
+  document.querySelectorAll(".library-track,.queue-clip").forEach(el => { el.draggable = false; });
+  document.querySelectorAll(".cut-handle").forEach(el => {
+    el.setAttribute("tabindex", state.busy ? -1 : 0);
+    el.setAttribute("aria-disabled", String(state.busy));
+  });
   document.querySelectorAll("button,input,select").forEach(el => {
     el.disabled = state.busy || el.dataset.edge === "true";
   });
@@ -157,8 +162,8 @@ function renderLibrary() {
   $("#libraryEmpty").hidden = state.files.length > 0;
   $("#queueAll").textContent = state.files.length && state.files.every(f => state.clips.some(c => c.source === f.id)) ? "All tracks queued ✓" : "Auto-queue all";
   const list = $("#uploadList"); list.replaceChildren();
-  for (const file of state.files) {
-    const li = node("li", "library-track"); palette(li, file);
+  for (const [index, file] of state.files.entries()) {
+    const li = node("li", "library-track"); li.dataset.id=file.id; palette(li, file);
     li.classList.toggle("selected", selected()?.source === file.id);
     const select = button("", `Select ${title(file)}`, () => choose(state.clips.find(c => c.source === file.id) || draft(file)));
     select.className = "track-select"; select.title = [title(file), file.artist, file.name].filter(Boolean).join(" · ");
@@ -180,7 +185,16 @@ function renderLibrary() {
       } catch (e) { setStatus(e.message, "error"); }
       finally { renderUi(); setBusy(false); }
     });
-    remove.className = "remove-source"; li.append(select, remove); list.append(li);
+    remove.className = "remove-source";
+    const actions = node("div", "library-actions");
+    const up = button("↑", `Move library ${title(file)} up`, () => moveLibrary(file.id, state.files[index-1]?.id));
+    up.dataset.edge = String(index === 0);
+    const down = button("↓", `Move library ${title(file)} down`, () => moveLibrary(file.id, state.files[index+2]?.id || null));
+    down.dataset.edge = String(index === state.files.length-1);
+    const places = state.clips.flatMap((c,i) => c.source === file.id ? [i+1] : []);
+    actions.append(reorderGrip(),node("span","",places.length ? `Queue ${places.join(", ")}` : "Not queued"),up,down);
+    li.append(select, remove, actions); list.append(li);
+    enableReorder(li, "library", file.id, index);
   }
 }
 function renderQueue() {
@@ -191,13 +205,13 @@ function renderQueue() {
   $("#transitionCount").textContent = `${Math.max(0, state.clips.length - 1)} transitions${mix?.overlaps.some(n => n + .0001 < settings().crossfade_s) ? " · capped for short clips" : ""}`;
   state.clips.forEach((clip, index) => {
     const file = source(clip), cut = range(clip), li = node("li", "queue-clip");
-    palette(li, file); li.draggable = !state.busy; li.dataset.id = clip.id;
+    palette(li, file); li.dataset.id = clip.id;
     li.classList.toggle("selected", state.selected === clip.id);
     const select = button(`${index + 1}. ${title(file)}`, `Edit queued ${title(file)}`, () => choose(clip));
     select.className = "queue-select"; select.title = title(file);
     const meta = node("div", "queue-meta", cut ? `${time(cut.start)}–${time(cut.end)} · ${cut.length.toFixed(1)}s` : "Choose a passage or set in/out");
     const actions = node("div", "queue-actions");
-    actions.append(node("span", "join-label", index < state.clips.length - 1 ? `${(mix?.overlaps[index] ?? 0).toFixed(1)}s overlap` : "End"));
+    actions.append(reorderGrip(),node("span", "join-label", index < state.clips.length - 1 ? `${(mix?.overlaps[index] ?? 0).toFixed(1)}s overlap` : "End"));
     const up = button("↑", `Move ${title(file)} up`, () => moveClip(clip.id, state.clips[index - 1]?.id));
     up.dataset.edge = String(index === 0);
     const down = button("↓", `Move ${title(file)} down`, () => moveClip(clip.id, state.clips[index + 2]?.id || null));
@@ -209,25 +223,75 @@ function renderQueue() {
       renderUi(); persist();
     });
     actions.append(up, down, remove); li.append(select, meta, actions); list.append(li);
-    li.addEventListener("dragstart", e => {
-      if (state.busy) { e.preventDefault(); return; }
-      draggedId = clip.id; e.dataTransfer.setData("text/plain", clip.id); li.classList.add("dragging");
-    });
-    li.addEventListener("dragend", () => { draggedId = null; li.classList.remove("dragging"); });
-    li.addEventListener("dragover", e => { if (draggedId && !state.busy) e.preventDefault(); });
-    li.addEventListener("drop", e => {
-      e.preventDefault(); e.stopPropagation();
-      if (!draggedId || state.busy) return;
-      const box = li.getBoundingClientRect(), after = e.clientX > box.left + box.width / 2;
-      moveClip(draggedId, after ? state.clips[index + 1]?.id || null : clip.id);
-      draggedId = null;
-    });
+    enableReorder(li, "queue", clip.id, index);
   });
+}
+function clearDropHints() {
+  document.querySelectorAll(".drop-before,.drop-after").forEach(el => el.classList.remove("drop-before","drop-after"));
+}
+function dropAfter(li, event, kind) {
+  const box = li.getBoundingClientRect();
+  const singleColumn = kind === "library" || getComputedStyle(li.parentElement).gridTemplateColumns.split(" ").length === 1;
+  return singleColumn ? event.clientY > box.top + box.height/2 : event.clientX > box.left + box.width/2;
+}
+function reorderGrip() {
+  const grip=node("span","reorder-grip","⠿"); grip.title="Drag to reorder; use the arrow buttons for keyboard control";
+  grip.setAttribute("aria-hidden","true"); return grip;
+}
+function enableReorder(li, kind, id, index) {
+  li.draggable=false;
+  li.addEventListener("dragstart",e => e.preventDefault());
+  li.addEventListener("pointerdown",e => {
+    if (state.busy || e.button !== 0 || listDrag || waveDrag) return;
+    const grip=e.target.closest(".reorder-grip");
+    if (e.pointerType !== "mouse" && !grip) return;
+    if (!grip && e.target.closest("button:not(.track-select):not(.queue-select),input,select")) return;
+    listDrag={li,kind,id,index,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,active:false,target:null};
+  });
+}
+function cancelListDrag() {
+  if (!listDrag) return;
+  const drag=listDrag; listDrag=null;
+  if (drag.li.hasPointerCapture(drag.pointerId)) drag.li.releasePointerCapture(drag.pointerId);
+  drag.li.classList.remove("dragging"); clearDropHints();
+}
+document.addEventListener("pointermove",e => {
+  const drag=listDrag; if (!drag || e.pointerId !== drag.pointerId) return;
+  if (!drag.active && Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY) < 6) return;
+  if (!drag.active) { drag.active=true; stopAudition(); drag.li.setPointerCapture(e.pointerId); drag.li.classList.add("dragging"); }
+  e.preventDefault(); clearDropHints();
+  const selector=drag.kind === "library" ? ".library-track" : ".queue-clip";
+  const target=document.elementFromPoint(e.clientX,e.clientY)?.closest(selector);
+  drag.target=target; drag.after=target ? dropAfter(target,e,drag.kind) : false;
+  if (target && target !== drag.li) target.classList.add(drag.after ? "drop-after" : "drop-before");
+}, {passive:false});
+document.addEventListener("pointerup",e => {
+  const drag=listDrag; if (!drag || e.pointerId !== drag.pointerId) return;
+  const items=drag.kind === "library" ? state.files : state.clips;
+  const targetIndex=items.findIndex(item => item.id === drag.target?.dataset.id);
+  const before=drag.after ? items[targetIndex+1]?.id || null : drag.target?.dataset.id;
+  cancelListDrag();
+  if (drag.active) suppressClickUntil=performance.now()+250;
+  if (!drag.active || !drag.target || drag.target === drag.li) return;
+  if (drag.kind === "library") moveLibrary(drag.id,before); else moveClip(drag.id,before);
+});
+document.addEventListener("pointercancel",cancelListDrag);
+document.addEventListener("click",e => {
+  if (performance.now() < suppressClickUntil && e.target.closest("#uploadList,#clipList")) { e.preventDefault(); e.stopPropagation(); }
+},true);
+window.addEventListener("blur",cancelListDrag);
+function moveLibrary(id, before) {
+  if (state.busy) return;
+  stopAudition();
+  const result = core.moveSource(state.files,state.clips,id,before);
+  state.files=result.files; state.clips=result.clips;
+  renderUi(); persist(); setStatus("Track Library and Mix Queue order updated.");
 }
 function moveClip(id, before) {
   if (state.busy) return;
   stopAudition(); state.clips = core.move(state.clips, id, before);
-  renderUi(); persist();
+  state.files = core.libraryOrder(state.files,state.clips);
+  renderUi(); persist(); setStatus("Mix Queue and Track Library order updated.");
 }
 function renderEditor() {
   const clip = selected(), file = source(clip), cut = clip ? range(clip) : null;
@@ -279,13 +343,12 @@ function drawWaveforms() {
     const svg = $(selector), width = Math.max(1, svg.clientWidth), height = svg.clientHeight;
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`); svg.replaceChildren();
     const duration = file?.duration_s || 0, context = cut ? Math.max(2, Math.min(16, cut.length * .35)) : 0;
-    const from = zoom && cut ? Math.max(0, cut.start - context) : 0;
-    const to = zoom && cut ? Math.min(duration, cut.end + context) : duration;
+    const from = waveDrag?.svg === svg ? waveDrag.from : zoom && cut ? Math.max(0, cut.start - context) : 0;
+    const to = waveDrag?.svg === svg ? waveDrag.to : zoom && cut ? Math.min(duration, cut.end + context) : duration;
     const span = to - from, x = t => span ? (t - from) / span * width : 0;
     svg.dataset.from = from; svg.dataset.to = to; svg.dataset.width = width;
     svg.setAttribute("aria-label", `${zoom ? "Snippet detail" : "Full track"} waveform${cut ? `, keeping ${time(cut.start, 2)} to ${time(cut.end, 2)}` : ", no cut selected"}`);
-    const defs = svgNode("defs", {}), gradient = svgNode("linearGradient", {id: svg.id + "Color", x1: "0%", x2: "100%", y1: "0%", y2: "0%"});
-    defs.append(gradient); svg.append(defs);
+    const defs = svgNode("defs", {}); svg.append(defs);
     // Thin reference lines make quiet sections and the center line easier to read.
     for (const ratio of [.25, .5, .75]) svg.append(svgNode("line", {x1: 0, x2: width,
       y1: height * ratio, y2: height * ratio, stroke: "var(--line)", opacity: .25}));
@@ -296,31 +359,25 @@ function drawWaveforms() {
         const a = from + span * i / count, b = from + span * (i + 1) / count;
         const first = Math.min(data.peaks.length - 1, Math.floor(a / duration * data.peaks.length));
         const last = Math.min(data.peaks.length, Math.max(first + 1, Math.ceil(b / duration * data.peaks.length)));
-        let peak = 0, energy = 0, bands = [0, 0, 0];
+        let peak = 0, energy = 0;
         for (let j = first; j < last; j++) {
           peak = Math.max(peak, data.peaks[j]); energy += (data.rms?.[j] ?? data.peaks[j] * .65) ** 2;
-          bands = bands.map((v, k) => v + (data.bands?.[j]?.[k] ?? 1/3));
         }
         const xx = i * width / (count - 1), scale = (height - 20) / (2 * peakMax);
         outer.push([xx, peak * scale]); inner.push([xx, Math.sqrt(energy / (last - first)) * scale]);
-        if (i % 6 === 0 || i === count - 1) {
-          const total = bands.reduce((a, b) => a + b, 0) || 1;
-          const rgb = [0, 1, 2].map(k => Math.round(bands.reduce((v, w, band) =>
-            v + w * [[230,142,49],[180,91,202],[37,158,204]][band][k], 0) / total));
-          gradient.append(svgNode("stop", {offset: `${100 * i / (count - 1)}%`, "stop-color": `rgb(${rgb.join(",")})`}));
-        }
+
       }
       const envelope = points => "M" + points.map(([xx, h]) => `${xx.toFixed(2)},${(height/2-h).toFixed(2)}`).join(" L") +
         " L" + [...points].reverse().map(([xx, h]) => `${xx.toFixed(2)},${(height/2+h).toFixed(2)}`).join(" L") + " Z";
-      svg.append(svgNode("path", {d: envelope(outer), fill: `url(#${svg.id}Color)`, "fill-opacity": .24,
-        stroke: `url(#${svg.id}Color)`, "stroke-width": .65, "stroke-opacity": .8}));
-      svg.append(svgNode("path", {d: envelope(inner), fill: `url(#${svg.id}Color)`}));
+      svg.append(svgNode("path", {d: envelope(outer), fill: "var(--track)", "fill-opacity": .24,
+        stroke: "var(--track)", "stroke-width": .65, "stroke-opacity": .8}));
+      svg.append(svgNode("path", {d: envelope(inner), fill: "var(--track)"}));
     }
     if (cut && span > 0) {
       for (const [a,b] of [[from,cut.start],[cut.end,to]]) if (b > a)
         svg.append(svgNode("rect", {x:x(a), y:0, width:x(b)-x(a), height, fill:"var(--wave)", opacity:.58}));
       svg.append(svgNode("rect", {x:x(cut.start), y:1, width:x(cut.end)-x(cut.start), height:height-2,
-        fill:"var(--track)", "fill-opacity":.06, stroke:"var(--track)", "stroke-width":2}));
+        class:"cut-body", "data-cut":"move", fill:"var(--track)", "fill-opacity":.06, stroke:"var(--track)", "stroke-width":2}));
       if (zoom) {
         const pattern = svgNode("pattern", {id:"fadePattern", width:6, height:6, patternUnits:"userSpaceOnUse", patternTransform:"rotate(35)"});
         pattern.append(svgNode("line", {x1:0,x2:0,y1:0,y2:6,stroke:"var(--track)","stroke-width":2}));
@@ -338,12 +395,90 @@ function drawWaveforms() {
     head.append(svgNode("line", {x1:0,x2:0,y1:0,y2:height,stroke:"var(--wave)","stroke-width":5}),
       svgNode("line", {x1:0,x2:0,y1:0,y2:height,stroke:"var(--text)","stroke-width":2}),
       svgNode("path", {d:"M-5,0 L5,0 L0,7 Z",fill:"var(--text)"}));
-    svg.append(progress,head);
+    progress.setAttribute("pointer-events","none"); svg.append(progress,head);
+    if (cut && span > 0) for (const key of ["start","end"]) {
+      const handle = svgNode("g", {class:"cut-handle", "data-cut":key, tabindex:state.busy ? -1 : 0,
+        role:"slider", "aria-label":`${zoom ? "Snippet" : "Overview"} ${key}`, "aria-orientation":"horizontal",
+        "aria-valuemin":key === "start" ? 0 : cut.start+Math.min(.05,duration),
+        "aria-valuemax":key === "end" ? duration : cut.end-Math.min(.05,duration),
+        "aria-valuenow":cut[key], "aria-valuetext":time(cut[key],2)});
+      const xx=x(cut[key]);
+      handle.append(svgNode("rect", {x:xx-12,y:0,width:24,height,fill:"transparent"}),
+        svgNode("rect", {class:"handle-grip",x:xx-4,y:height*.5-14,width:8,height:28,rx:2,fill:"var(--track)",stroke:"var(--wave)","stroke-width":1}),
+        svgNode("line", {x1:xx,x2:xx,y1:height*.5-7,y2:height*.5+7,stroke:"var(--wave)","pointer-events":"none"}));
+      svg.append(handle);
+    }
     const ticks = $(tickSelector); ticks.replaceChildren();
     if (duration) for (let i=0;i<5;i++) ticks.append(node("span","",time(from+span*i/4,0)));
   }
   drawPlayhead();
 }
+function applyWaveCut(clip, cut) {
+  clip.start=cut.start; clip.end=cut.end; clip.locked=true;
+  clip.analysis_error=null; clip.analysis_warning=""; $("#cutError").textContent="";
+}
+function updateWaveDrag(clientX) {
+  const drag=waveDrag; if (!drag) return;
+  if (!drag.changed && Math.abs(clientX-drag.clientX) < 3) return;
+  drag.changed=true;
+  const point=drag.from+(clientX-drag.box.left)/drag.box.width*(drag.to-drag.from);
+  applyWaveCut(drag.clip,core.dragRange(drag.original,drag.kind,drag.anchor,point,drag.duration));
+  renderEditor(); renderQueue(); updateDisabled();
+}
+function finishWaveDrag(cancelled=false) {
+  const drag=waveDrag; if (!drag) return;
+  cancelAnimationFrame(waveFrame); waveFrame=null;
+  if (cancelled) Object.assign(drag.clip,drag.saved);
+  waveDrag=null;
+  if (drag.svg.hasPointerCapture(drag.pointerId)) drag.svg.releasePointerCapture(drag.pointerId);
+  drag.svg.classList.remove("wave-dragging");
+  renderUi();
+  if (drag.changed && !cancelled) {
+    persist(); setStatus("Manual snippet updated. Preview and export use this range.");
+  }
+}
+for (const svg of [$("#overview"),$("#waveform")]) {
+  svg.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || state.busy || waveDrag) return;
+    const clip=selected(), file=source(clip); if (!file) return;
+    const from=Number(svg.dataset.from),to=Number(svg.dataset.to),box=svg.getBoundingClientRect();
+    if (!(to>from) || !box.width) return;
+    const original=range(clip) || {start:0,end:Math.min(file.duration_s,settings().before_s)};
+    const anchor=from+(e.clientX-box.left)/box.width*(to-from);
+    let kind=e.target.closest("[data-cut]")?.dataset.cut;
+    if (kind === "start" || kind === "end") kind=Math.abs(anchor-original.start) < Math.abs(anchor-original.end) ? "start" : "end";
+    if (!kind) kind=anchor>original.start && anchor<original.end ? "move" : "draw";
+    stopAudition(); e.preventDefault();
+    waveDrag={svg,clip,kind,from,to,box,anchor,original,saved:{...clip},duration:file.duration_s,
+      clientX:e.clientX,latestX:e.clientX,pointerId:e.pointerId,changed:false};
+    svg.setPointerCapture(e.pointerId); svg.classList.add("wave-dragging");
+  });
+  svg.addEventListener("pointermove", e => {
+    if (waveDrag?.svg !== svg || e.pointerId !== waveDrag.pointerId) return;
+    waveDrag.latestX=e.clientX;
+    if (waveFrame == null) waveFrame=requestAnimationFrame(() => {
+      waveFrame=null; if (waveDrag) updateWaveDrag(waveDrag.latestX);
+    });
+  });
+  svg.addEventListener("pointerup", e => {
+    if (waveDrag?.svg !== svg || e.pointerId !== waveDrag.pointerId) return;
+    updateWaveDrag(e.clientX); finishWaveDrag();
+  });
+  svg.addEventListener("pointercancel", () => { if (waveDrag?.svg === svg) finishWaveDrag(true); });
+  svg.addEventListener("lostpointercapture", () => { if (waveDrag?.svg === svg) finishWaveDrag(true); });
+  svg.addEventListener("keydown", e => {
+    const key=e.target.closest(".cut-handle")?.dataset.cut;
+    if (!key || state.busy || !["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
+    const clip=selected(), cut=range(clip), duration=source(clip).duration_s;
+    e.preventDefault(); stopAudition();
+    const step=e.shiftKey ? 1 : e.altKey ? .01 : .1;
+    const point=e.key === "Home" ? 0 : e.key === "End" ? duration : cut[key]+(e.key === "ArrowLeft" ? -step : step);
+    applyWaveCut(clip,core.dragRange(cut,key,cut[key],point,duration));
+    renderUi(); persist(); svg.querySelector(`[data-cut="${key}"]`).focus();
+  });
+}
+window.addEventListener("keydown", e => { if (e.key === "Escape") { if (waveDrag) { e.preventDefault(); finishWaveDrag(true); } cancelListDrag(); } });
+
 let playbackFrame = null;
 function drawPlayhead() {
   const player = $("#sourcePlayer"), cut = selected() && range(selected()), position = player.currentTime || 0;
@@ -442,13 +577,14 @@ for (const [selector, key] of [["#fadeIn", "fade_in"], ["#fadeOut", "fade_out"],
 $("#addBtn").addEventListener("click", async () => {
   const clip = selected(); if (state.busy || !clip || state.clips.includes(clip) || !validInputs()) return;
   if (state.clips.length >= 100) { setStatus("The queue supports up to 100 excerpts.", "error"); return; }
-  state.clips.push(clip); setBusy(true);
+  state.clips.push(clip); state.clips = core.orderedClips(state.files,state.clips); setBusy(true);
   const errors = await analyzeMissing([clip]); renderUi(); persist(); setBusy(false);
   setStatus(errors.join(" | ") || "Added to queue.", errors.length ? "error" : "");
 });
 $("#queueAll").addEventListener("click", async () => {
   if (state.busy || !validInputs()) return;
   state.clips = core.queueMissing(state.clips, state.files, draft);
+  state.clips = core.orderedClips(state.files,state.clips);
   setBusy(true); renderUi();
   const errors = await analyzeMissing(state.clips);
   renderUi(); persist(); setBusy(false);
@@ -560,7 +696,9 @@ async function init() {
     let local;
     try { local = JSON.parse(localStorage.getItem("mm_project_v3") || localStorage.getItem("mm_project_v2")); } catch {}
     const project = local?.session === state.session ? local : remote.project;
-    state.files = remote.uploads;
+    const order = project?.library_order || [];
+    state.files = [...order.map(id => remote.uploads.find(f => f.id === id)).filter(Boolean),
+      ...remote.uploads.filter(f => !order.includes(f.id))];
     const s = { ...defaults, ...project?.settings };
     for (const [selector, key] of [["#detect", "detect"], ["#beforeS", "before_s"],
       ["#crossfade", "crossfade_s"], ["#targetLufs", "target_lufs"]]) $(selector).value = s[key];
@@ -570,6 +708,7 @@ async function init() {
       duration_s: state.files.find(f => f.id === c.source).duration_s,
       intent: project?.ui?.intents?.[c.id] || c.intent || "balanced" });
     state.clips = (project?.clips || []).filter(c => source(c)).map(hydrate);
+    if (!project?.library_order?.length) state.files = core.libraryOrder(state.files,state.clips);
     for (const c of project?.ui?.drafts || []) if (source(c)) state.drafts.set(c.source, hydrate(c));
     // Queued objects take precedence so editing the library edits the actual queue.
     for (const clip of state.clips) state.drafts.set(clip.source, clip);

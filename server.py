@@ -351,6 +351,14 @@ class Handler(BaseHTTPRequestHandler):
         collection, settings = self._validated_project(payload, sid)
         value = collection.to_dict()
         value["settings"] = settings
+        order = payload.get("library_order", [])
+        if (not isinstance(order, list) or len(order) > 100
+                or any(not isinstance(uid, str) for uid in order)
+                or len(set(order)) != len(order)):
+            raise RequestError("Invalid library order.")
+        for uid in order:
+            _get_store().source(sid, uid)
+        value["library_order"] = order
         _get_store().save_project(sid, value)
         self._send_json(dict(ok=True))
 

@@ -1,4 +1,4 @@
-"""Export ownership/roundtrips and frequency-colored waveform evidence."""
+"""Export ownership/roundtrips and waveform energy evidence."""
 
 import io
 import json
@@ -46,21 +46,19 @@ def test_download_formats_roundtrip_and_ownership(server_client):
         assert exc.value.code == 400
 
 
-def test_waveform_color_tracks_frequency_and_keeps_antiphase_energy():
+def test_waveform_keeps_antiphase_energy_and_quiet_sections():
     sr = 44100
-    # Equal amplitudes but different spectral content, followed by silence.
     t = np.arange(sr) / sr
-    signal = np.concatenate([.4*np.sin(2*np.pi*f*t) for f in (100, 1000, 8000)] + [np.zeros(sr)])
+    signal = np.concatenate([level*np.sin(2*np.pi*440*t) for level in (.1,.4,.2,0)])
     data = np.column_stack([signal, -signal]).astype(np.float32)
     result = waveform.extract(data, sr)
-    peaks, rms, bands = (np.array(result[k]) for k in ("peaks", "rms", "bands"))
+    peaks, rms = (np.array(result[k]) for k in ("peaks", "rms"))
     n = len(peaks)
-    assert len(rms) == len(bands) == n
-    for part in range(3):
+    assert len(rms) == n
+    for part, level in enumerate((.1,.4,.2,0)):
         section = slice(round((part+.2)*n/4), round((part+.8)*n/4))
-        assert bands[section].mean(axis=0).argmax() == part
-        assert rms[section].mean() == pytest.approx(.4 / np.sqrt(2), abs=.01)
-        assert peaks[section].mean() == pytest.approx(.4, abs=.002)
+        assert rms[section].mean() == pytest.approx(level / np.sqrt(2), abs=.01)
+        assert peaks[section].mean() == pytest.approx(level, abs=.002)
     assert not peaks[round(3.2*n/4):].any()
     assert not rms[round(3.2*n/4):].any()
-    assert np.isfinite(bands).all()
+    assert np.isfinite(rms).all()

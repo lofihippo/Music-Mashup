@@ -1,17 +1,23 @@
 # Music Mashup
 
-A local tool for selecting passages from songs and joining them into a medley.
-Use automatic suggestions or exact in/out times, arrange the excerpts, then
-render with crossfades and optional loudness normalization.
+Pick the parts you want from several songs, arrange them, and turn them into one
+continuous mix. Music Mashup runs locally in your browser, with automatic passage
+suggestions, direct waveform editing, crossfades, and downloadable audio.
 
-The Edit Desk interface combines a Track Library, real source waveforms,
-passage settings, and an ordered mix queue. See [implementation notes](docs/IMPLEMENTATION.md)
-for the audio/state improvements and [Edit Desk notes](docs/EDIT-DESK.md)
-for the interface and embedded artwork support.
+## Desktop and mobile
+
+![Music Mashup desktop editor](docs/images/desktop.jpg)
+
+<details>
+<summary>Mobile view</summary>
+
+<img src="docs/images/mobile.jpg" alt="Music Mashup mobile editor with track library, waveform handles, queue, and export controls" width="390" />
+
+</details>
 
 ## Run locally
 
-From the repository directory, with Python 3.10 or newer:
+Requires Python 3.10 or newer. From the repository directory:
 
 ```bash
 python3 -m venv .venv
@@ -20,83 +26,116 @@ python -m pip install -e '.[test]'
 python -m musicmashup
 ```
 
-On Windows, activate with `.venv\Scripts\activate`. The browser opens at
-http://127.0.0.1:8000/. On macOS/Linux, `./launch.sh` also runs the repository's
-virtual environment from any working directory. The launcher requires that
-environment to exist. Use `--port 8001 --no-browser` to change startup behavior.
+On Windows, activate with `.venv\Scripts\activate` instead. The app opens at
+[http://127.0.0.1:8000/](http://127.0.0.1:8000/).
 
-`pyproject.toml` declares compatible dependency ranges. `requirements-lock.txt`
-records the tested macOS/Python 3.14 environment; it is a reproducibility snapshot,
-not a promise that those exact versions support every Python/platform.
-No cloud service, ffmpeg executable, or downloaded model weights are required.
+On macOS/Linux, `./launch.sh` uses the repository's existing virtual environment.
+Use `./launch.sh --port 8001 --no-browser` to choose a different port without
+opening a browser. No cloud service, ffmpeg executable, or downloaded model
+weights are required.
 
-## Editing
+## Build a mix
 
-1. **1. Browse songs**, then **2. Import songs** in the Track Library. Import stays
-   disabled until files are selected. Valid imports enter the library and queue. Embedded cover art,
-   title, artist, and album are read locally; missing artwork uses a colorful fallback.
-2. Select a track in **Track Library**, or select an excerpt in **Mix Queue**.
-   The overview shows where its cut falls in the song; the larger waveform shows
-   the kept range and neighboring audio. Color follows bass/mid/treble content;
-   the solid envelope shows RMS energy and the thin outline shows peaks.
-   During playback a synchronized playhead follows the source on both views.
-3. Select **Balanced**, **Energy**, **Build → release**, or **Repeated passage**
-   to request a new suggestion. **Find another passage** chooses an alternative
-   when available. These actions intentionally replace the selected cut.
-4. Adjust **Start**, **End**, or **Excerpt length** for a manual cut. Changes
-   immediately update the waveform and queued excerpt. **Use whole track** selects
-   the complete source. **Play excerpt** auditions the source between the chosen
-   boundaries (browser preview is not the normalized/faded final render).
-5. Drag queue cards onto another card's left/right half, or use their up/down
-   buttons. Remove an excerpt with its queue ×; its source stays in the library.
-   **Auto-queue all** appends missing tracks once and keeps existing edits/order.
-6. **Crossfade for all tracks** controls every join. The visible overlap and mix
-   length account for the cap at half of each adjacent clip. Zero disables overlap.
-   Individual fades and gain are under **Track fades & gain**.
-7. Set normalization in **Mix options**, then **Render mashup**. Under **Save your mix**,
-   enter the mix name and choose WAV (recommended), FLAC, MP3, OGG, or AIFF.
-   Available formats depend on the local encoder. Renaming does not require rendering again.
-   Editing afterward marks the previous export as out of date.
+1. **Browse, then import.** Use **1. Browse songs** in the Track Library, then
+   **2. Import songs**. Selected-file counts show what is ready to import. Valid
+   tracks enter the library and queue; embedded artwork, title, artist, and album
+   are read locally. Tracks without artwork get a colored placeholder.
+2. **Select a snippet.** Click a track in either panel. Choose **Balanced**,
+   **Energy**, **Build → release**, or **Repeated passage** for an automatic
+   suggestion. **Find another passage** offers an alternative when available.
+3. **Adjust the waveform directly.** Drag either end handle to trim, drag inside
+   the selection to move it without changing its length, or drag outside it to
+   draw a new range. Both the full-track overview and detailed waveform are
+   editable. Numeric Start/End/Length fields and sliders remain available.
+4. **Preview.** **Play excerpt** plays the selected source range, with a moving
+   playhead on both waveforms. The waveform uses the track's color: the solid
+   body shows average energy and the thin outline shows peaks. Striped edges
+   show the overlap with neighboring excerpts.
+5. **Arrange the tracks.** Drag cards in either the Track Library or Mix Queue;
+   both orders update together. On touch screens, drag the **⠿ grip**. The **↑ ↓**
+   buttons also work with touch and keyboard. **Auto-queue all** adds missing
+   tracks in library order without duplicating existing entries.
+6. **Set the transitions.** **Crossfade for all tracks** changes every join.
+   Individual fades and gain are under **Track fades & gain**. Set loudness
+   normalization in **Mix options**, then choose **Render mashup**.
+7. **Name and save.** Under **Save your mix**, enter a name and select a download
+   format. **WAV is recommended**; FLAC, MP3, OGG Vorbis, and AIFF are offered when
+   supported by your local encoder. Renaming or switching download formats does
+   not require rendering the mix again.
 
-Automatic bounds are committed for rendering so export uses the times shown.
-The default excerpt setting applies to new/unresolved automatic selections;
-it does not overwrite existing cuts. Undo/redo remains deferred.
+Manual edits update the queued excerpt and the exact cut used for rendering.
+**Escape** cancels an active drag. Focus a waveform handle and press **← / →** to
+adjust by 0.1 seconds; **Shift** changes the step to 1 second and **Alt/Option**
+to 0.01 seconds. **Home / End** move the handle to its valid limit. A new automatic
+suggestion intentionally replaces that track's manual cut.
 
-Project/source metadata survives server restarts in `work/state.json`. The browser
-keeps the session ID and a local edit snapshot. Clearing browser storage loses
-that session reference; there is not yet a project-picker/recovery UI. Use one
-server process per work directory and one editing tab per project.
-Unqueued draft edits and selected-track preferences are kept in this browser;
-queued edit decisions are also saved on the server. Existing v2 browser projects
-are migrated when first opened in Edit Desk. Source preview support depends on
-the browser's audio codecs; rendering still uses the server's supported formats.
+Removing a queue card keeps its source in the library. Removing a library track
+also removes its queued excerpts. Existing projects may contain multiple excerpts
+from one source: library reordering moves those excerpts together, while queue
+reordering preserves individual excerpts and orders the library by first appearance.
+Unqueued tracks stay available without being added by a reorder.
 
-## How Best Parts works
+The source preview plays the original audio. Render the mashup to hear fades,
+crossfades, gain, and normalization. Browser preview timing is approximate;
+export uses explicit sample-based cut decisions. Later audio edits mark the
+previous render as out of date. Undo/redo is not yet available.
 
-Analysis operates on decoded audio, not pixels of a waveform display:
+## How automatic suggestions work
 
-- **Sustained loudness:** combine channel-power RMS and K-weighted three-second
-  loudness, favoring passages that stay energetic rather than isolated peaks.
-- **Rise and release:** reward increasing level followed by sustained energy.
-- **Repetition:** compare ordered pitch/timbre sequences against distant parts
-  of the song; repeating harmonic/timbral patterns can suggest hooks.
-- **Musical boundaries:** estimate structural changes and beats, then gently
-  move nearby endpoints onto those estimates.
+The analysis combines four kinds of evidence:
 
-Features are normalized within each song. Candidate windows default to 16 seconds;
-boundary adjustment can alter their duration by up to 15%. Up to three sufficiently
-different candidates include reasons, feature scores, exact bounds, and an analysis
-version. Silence/isolated clicks can yield no candidate, requiring manual bounds
-or Off. Scores rank candidates within a song; they are not probabilities.
+- **Sustained loudness:** channel-power RMS and three-second K-weighted loudness.
+- **Rise and release:** increasing energy followed by a sustained payoff.
+- **Repetition:** similar ordered pitch/timbre sequences in distant song sections.
+- **Musical boundaries:** estimated structural changes and beats near the cut ends.
 
-Librosa is the Python music-analysis library already used by this project. This
-version uses its spectral, chroma, onset, and beat features more extensively.
-It supplies measurements, not a universal definition of a song's best part.
-Repetition can be a verse; estimated beats are not verified downbeats. No semantic
-chorus model, lyric recognition, tempo matching, or key matching is implemented.
-The heuristic weights still need a listening benchmark across real music.
+Librosa supplies spectral, chroma, onset, and beat measurements. The four modes
+weight those measurements differently and offer up to three distinct candidates.
+The default request is 16 seconds; boundary alignment can change that duration
+by up to 15%. The default length applies to new/unresolved selections, not existing
+manual cuts.
 
-## CLI
+These are suggestions, not a guaranteed chorus or favorite lyric detector.
+Repetition can be a verse, estimated beats are not verified downbeats, and scores
+only rank candidates within a song. Tempo matching, key matching, and lyric
+recognition are not implemented. You can always adjust a suggestion manually.
+
+## Formats and limits
+
+| | Supported behavior |
+|---|---|
+| Import | WAV, FLAC, MP3, OGG/Opus, AIFF, AU, CAF, W64, depending on libsndfile |
+| Download | WAV, FLAC, MP3, OGG Vorbis, AIFF, depending on available encoders |
+| Audio | Mono/stereo sources, decoded to 44.1 kHz stereo; WAV master uses PCM16 |
+| Transitions | Equal-power crossfades, capped at half of each neighboring excerpt |
+| Loudness | Optional LUFS normalization and −1 dBFS sample-peak headroom |
+| Project limits | 100 tracks/excerpts; 20 minutes per source and total selected audio |
+| Upload/storage | 200 MB per upload request, 1 GB of compressed sources per session, 4 GB managed storage |
+
+AAC/M4A, WMA, and surround input are not supported. Lossy exports are encoded
+from the rendered WAV master, so decoded peaks can differ slightly from the WAV.
+Sample-peak protection is not true-peak limiting; preserving headroom can prevent
+reaching the requested LUFS value. Two expensive HTTP jobs can run concurrently;
+additional requests receive a busy response.
+
+## Local projects and privacy
+
+Songs, artwork, analysis, and rendering stay on your computer. The gitignored
+`work/` directory stores uploaded copies, decoded caches, project state, and
+exports. Original files are not modified. Embedded cover images are read from
+metadata; linked artwork is not fetched.
+
+Projects survive server restarts. The browser stores the session reference,
+selected track, and unqueued draft edits; ordered queued cuts and library order
+are also saved on the server. Back up `work/` and preserve browser storage to
+retain access. There is no project-picker/recovery UI yet. Use one server process
+per work directory and one editing tab per project.
+
+The server binds to localhost and checks session ownership for media access.
+It is intended for local use, not public or multi-user hosting. See
+[Edit Desk implementation notes](docs/EDIT-DESK.md) for state and media details.
+
+## Command line
 
 ```bash
 musicmashup-cli first.wav second.flac first.wav -o mix.wav \
@@ -104,55 +143,12 @@ musicmashup-cli first.wav second.flac first.wav -o mix.wav \
   --crossfade 0.5 --curve equal_power --normalize --decisions cuts.json
 ```
 
-The module form is `python -m musicmashup.cli`. Explicit file order and repetitions
-are preserved; only directory contents are sorted. Canonical paths avoid collisions
-between equal filenames in different folders. Intent options are `balanced`,
-`energy`, `build`, and `hook`. `--decisions` writes exact selected cuts as JSON.
-The CLI also supports `off`, `silence` (edge trimming), and `beat` (first/last beat
-trimming); those latter modes do not perform phrase-aware highlight selection.
+The module form is `python -m musicmashup.cli`. Explicit input order and repeated
+files are preserved. Intent choices are `balanced`, `energy`, `build`, and `hook`.
+`--decisions` writes the selected cuts to JSON. Detection also supports `off`,
+`silence` (edge trimming), and `beat` (first/last beat trimming).
 
-## Audio policy and limits
-
-- Decode once to float32 stereo at 44.1 kHz for the web app. Mono is duplicated;
-  surround, empty, non-finite, and invalid audio is rejected explicitly.
-- Inputs: WAV, FLAC, MP3, OGG/Opus, AIFF, AU, CAF, and W64 when supported by the
-  installed libsndfile build. `/api/health` reports the actual extension list.
-  AAC/M4A and WMA are not supported by this pipeline.
-- Web renders use a stereo PCM16 WAV master for preview. Downloads can be WAV,
-  FLAC, MP3, OGG Vorbis, or AIFF when supported by libsndfile. Compressed exports
-  are encoded from that master, so their decoded peaks can differ from the WAV.
-  CLI formats are also checked for the correct codec and subtype before processing.
-- Cosine/sine equal-power crossfades, or CLI/API linear crossfades. Overlap is
-  capped at half each adjacent excerpt to avoid triple overlaps. Cuts get 2 ms
-  de-click ramps even when explicit fades are zero.
-- Optional per-excerpt integrated-LUFS leveling followed by master adjustment;
-  gain is bounded. Silent/sub-400 ms excerpts skip unmeasurable adjustment with
-  a diagnostic. Uniform attenuation provides -1 dBFS **sample-peak** headroom.
-  This is not true-peak limiting; headroom may prevent reaching the LUFS target.
-  Render responses report loudness and sample peak measured from exported PCM.
-- Maximum 100 clips/sources per session, 20 minutes per source, and 20 minutes
-  total selected audio. Upload requests: 200 MB; session compressed uploads:
-  1 GB; managed storage: 4 GB. CLI decoded-source budget: 512 MB. Two expensive
-  HTTP jobs may run concurrently; extra jobs return 503.
-
-Processing is synchronous and bounded, with memory-mapped decoded files,
-content-hash/versioned feature caches, and a preallocated render buffer. Large
-tracks can still use substantial memory and take time on first analysis.
-
-## Storage and local access
-
-`work/` holds original uploads, decoded/cache data, project state, and outputs.
-It is gitignored. Removing a source clears its clips and deletes cached content
-only when the last managed reference is removed. `POST /cleanup` with the session
-header removes that session's managed exports older than seven days. There is
-no scheduled cleanup or legacy-v1 file migration; old untracked uploads are left
-alone. Back up `work/` together with the browser's session reference if needed.
-
-The server binds locally, checks Host/Origin, and requires session ownership for
-audio/source access. Session IDs are local bearer capabilities, not user accounts.
-This stdlib development server is not intended for public or multi-user hosting.
-
-## Tests
+## Development and tests
 
 After the editable install:
 
@@ -161,16 +157,13 @@ python -m pytest -q
 node --test tests/test_state.cjs
 ```
 
-Without installing the package, from this repository:
+Tests cover audio rendering, formats, ownership, persistence, waveform energy,
+manual boundaries, drag-range limits, and synchronized ordering. Browser checks
+cover direct manipulation, playback, responsive layout, and downloads. These
+checks do not replace a listening assessment of suggested passages.
 
-```bash
-PYTHONPATH=.. .venv/bin/python -m pytest -q
-```
-
-Tests cover audio formats/channels, peak safety, normalization, source/order
-identity, binary uploads, ownership, persistence, cache reuse, manual locks,
-and deterministic synthetic passage fixtures. They do not establish listening
-quality on real songs. See the evaluation plan in the implementation notes.
+`pyproject.toml` declares compatible dependencies. `requirements-lock.txt` records
+the tested macOS/Python 3.14 environment; exact versions may vary by platform.
 
 ## License
 

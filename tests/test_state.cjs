@@ -90,3 +90,29 @@ test("waveform range uses the same automatic/manual decisions as export", () => 
   state.editBoundary(c, "start", 0);
   assert.deepEqual(state.range(c), {start:0, end:26, length:26});
 });
+
+test("library reordering moves queued sources and preserves cuts and duplicates", () => {
+  const files = ["a","b","c","d"].map(id => ({id}));
+  const a = {...clip(), start:5,end:9,locked:true}, a2={...a,id:"a2"};
+  const b={...a,id:"b",source:"b"}, c={...a,id:"c",source:"c"};
+  const result = state.moveSource(files,[a,b,a2,c],"c","a");
+  assert.deepEqual(result.files.map(f=>f.id),["c","a","b","d"]);
+  assert.deepEqual(result.clips,[c,a,a2,b]);
+  assert.equal(result.clips[1],a);
+  assert.deepEqual(state.moveSource(files,[a,b,a2,c],"a","a").clips,[a,b,a2,c]);
+  const queue = state.move(result.clips,"b","c");
+  assert.deepEqual(state.libraryOrder(result.files,queue).map(f=>f.id),["b","c","a","d"]);
+  assert.equal(state.decision(queue[2],"highlight").start,5);
+});
+test("waveform gestures clamp edges, preserve move length, and draw both directions", () => {
+  const original={start:10,end:26};
+  assert.deepEqual(state.dragRange(original,"start",10,-5,180),{start:0,end:26,length:26});
+  assert.equal(state.dragRange(original,"start",10,100,180).start,25.95);
+  assert.equal(state.dragRange(original,"end",26,5,180).end,10.05);
+  assert.deepEqual(state.dragRange(original,"move",18,179,180),{start:164,end:180,length:16});
+  assert.deepEqual(state.dragRange(original,"move",18,-100,180),{start:0,end:16,length:16});
+  assert.deepEqual(state.dragRange(original,"draw",90,70,180),{start:70,end:90,length:20});
+  assert.deepEqual(state.dragRange(original,"draw",70,90,180),{start:70,end:90,length:20});
+  const tiny=state.dragRange({start:0,end:.02},"draw",.02,.02,.02);
+  assert.deepEqual(tiny,{start:0,end:.02,length:.02});
+});

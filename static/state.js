@@ -1,6 +1,36 @@
 // Pure edit-state operations shared by the browser and Node regression tests.
 (function (root) {
   const api = {
+    libraryOrder(files, clips) {
+      const ids = [...new Set(clips.map(c => c.source))];
+      return [...ids.map(id => files.find(f => f.id === id)).filter(Boolean),
+        ...files.filter(f => !ids.includes(f.id))];
+    },
+    moveSource(files, clips, id, beforeId) {
+      const ordered = api.move(files, id, beforeId);
+      if (ordered.every((f,i) => f.id === files[i].id)) return {files:ordered,clips:clips.slice()};
+      // All excerpts of a source move together; retain their identities and cuts.
+      return {files: ordered, clips: api.orderedClips(ordered,clips)};
+    },
+    orderedClips(files, clips) {
+      const rank = new Map(files.map((f, i) => [f.id, i]));
+      return clips.slice().sort((a,b) => rank.get(a.source)-rank.get(b.source));
+    },
+    dragRange(original, kind, anchor, position, duration) {
+      const min = Math.min(.05, duration), clamp = (n,a,b) => Math.max(a,Math.min(b,n));
+      const point = clamp(position,0,duration);
+      let start = original.start, end = original.end;
+      if (kind === "start") start = clamp(point,0,end-min);
+      else if (kind === "end") end = clamp(point,start+min,duration);
+      else if (kind === "move") {
+        start = clamp(original.start + point-anchor,0,duration-(original.end-original.start));
+        end = start + original.end-original.start;
+      } else if (kind === "draw") {
+        start = Math.min(clamp(anchor,0,duration),point); end = Math.max(clamp(anchor,0,duration),point);
+        if (end-start < min) { end = Math.min(duration,start+min); start = Math.max(0,end-min); }
+      } else throw new Error("Unknown waveform gesture.");
+      return {start,end,length:end-start};
+    },
     queueMissing(clips, sources, createClip) {
       const seen = new Set(clips.map(c => c.source));
       const result = clips.slice();

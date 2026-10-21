@@ -67,8 +67,21 @@ h1, .section-head h2, .controls h2, .mix-settings h2 { font-size: 11px; letter-s
 .waveform { height: 180px; }
 .wave-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; color: var(--muted); font-size: 10px; margin-top: 8px; }
 .playback-position { font: 11px ui-monospace, monospace; margin-top: 14px; color: var(--muted); min-height: 18px; }
-.frequency-key { display: inline-flex; align-items: center; gap: 6px; }
-.frequency-key i { width: 42px; height: 8px; border-radius: 2px; background: linear-gradient(90deg,#e68e31,#b45bca,#259ecc); }
+.wave-help, .reorder-hint { color: var(--muted); font-size: 11px; margin: 8px 0 12px; }
+.overview, .waveform { touch-action: none; cursor: crosshair; user-select: none; }
+.cut-body { cursor: grab; }
+.wave-dragging, .wave-dragging .cut-body { cursor: grabbing; }
+.cut-handle { cursor: ew-resize; }
+.cut-handle:focus { outline: none; }
+.cut-handle:focus .handle-grip { stroke: var(--text); stroke-width: 3; }
+.library-track { flex-wrap: wrap; cursor: grab; }
+.library-actions { display: flex; justify-content: flex-end; width: 100%; border-top: 1px solid var(--line); gap: 4px; padding: 2px 4px; }
+.library-actions button { padding: 2px 8px; font-size: 12px; border: 0; background: transparent; }
+.library-actions span { margin-right: auto; color: var(--muted); font-size: 10px; align-self: center; }
+.library-track.dragging { opacity: .4; }
+.drop-before { box-shadow: 0 -3px var(--accent); }
+.drop-after { box-shadow: 0 3px var(--accent); }
+.queue-clip { cursor: grab; }
 .playhead { pointer-events: none; }
 .ticks { display: flex; justify-content: space-between; gap: 4px; border-top: 1px solid var(--line); padding-top: 5px; color: var(--muted); font: 11px ui-monospace, monospace; }
 .range-readout { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 22px; font: 15px ui-monospace, monospace; color: var(--accent); }
@@ -152,3 +165,8 @@ footer { padding: 14px 22px; border-top: 1px solid var(--line); font-size: 12px;
   .save-controls { display: grid; grid-template-columns: minmax(0, 1fr); }
 }
 @media (pointer: coarse) { button, .button, summary { min-height: 44px; } input, select { font-size: 16px; } }
+
+.reorder-grip { display: inline-block; padding: 2px 5px; font-size: 18px; line-height: 1; cursor: grab; touch-action: none; user-select: none; color: var(--muted); }
+.library-actions .reorder-grip { margin-right: 0; font-size: 18px; }
+
+@media (pointer: coarse) { .reorder-grip { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; } }
