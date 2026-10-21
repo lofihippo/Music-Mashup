@@ -11,18 +11,19 @@
   <main class="desk">
     <header class="chrome">
       <h1>MUSIC MASHUP</h1>
-      <div class="import-controls">
-        <input type="file" id="files" multiple accept="audio/*" aria-label="Choose songs to import" />
-        <button id="uploadBtn">Import songs</button>
-      </div>
     </header>
     <div class="project-bar">
-      <label class="project-name"><span class="sr-only">Mix name</span><input id="mixName" value="My Mix" maxlength="200" /></label>
       <span id="sourceCount">0 tracks</span>
     </div>
     <aside class="library" aria-label="Track Library">
       <div class="section-head"><h2>TRACK LIBRARY</h2><button id="queueAll">Auto-queue all</button></div>
-      <p id="libraryEmpty" class="empty">Import your songs to get started.</p>
+      <div class="import-controls">
+        <input type="file" id="files" class="sr-only" multiple accept="audio/*" aria-label="Choose songs to import" tabindex="-1" />
+        <button id="browseBtn">1. Browse songs</button>
+        <button id="uploadBtn" disabled>2. Import songs</button>
+        <p id="importHint" class="muted" aria-live="polite">Browse for songs, then import your selection.</p>
+      </div>
+      <p id="libraryEmpty" class="empty">Your imported songs will appear here.</p>
       <ul id="uploadList"></ul>
     </aside>
     <section class="editor" aria-label="Selected track">
@@ -31,12 +32,14 @@
         <div><span id="sourceInfo" class="eyebrow">NO TRACK SELECTED</span><h2 id="trackTitle">Choose a track</h2><p id="trackArtist"></p></div>
       </div>
       <p id="waveStatus" class="muted" role="status">Your waveform will appear here.</p>
+      <div class="wave-heading"><span>FULL TRACK</span><span>Outlined region = selected snippet</span></div>
       <svg id="overview" class="overview" role="img" aria-label="Full-track waveform"></svg>
       <div id="overviewTicks" class="ticks"></div>
       <div class="range-readout"><output id="rangeLabel">— → —</output><output id="durationLabel">— SEC KEPT</output></div>
       <svg id="waveform" class="waveform" role="img" aria-label="Selected excerpt waveform"></svg>
       <div id="zoomTicks" class="ticks"></div>
-      <div class="wave-key"><span>Highlighted: kept audio</span><span id="overlapHint">Striped edges: crossfade</span></div>
+      <div class="wave-key"><span class="frequency-key"><i></i> Bass · mids · treble</span><span>Solid: average energy · outline: peaks</span><span id="overlapHint">Striped edges: crossfade</span></div>
+      <p id="playbackPosition" class="playback-position">Play excerpt to follow the playhead on both waveforms.</p>
       <div class="audition">
         <button id="previewBtn" disabled>Play excerpt</button>
         <audio id="sourcePlayer" controls preload="metadata" aria-label="Source track preview"></audio>
@@ -44,7 +47,7 @@
       <p id="analysisReason" class="muted"></p>
     </section>
     <aside class="controls" aria-label="Excerpt settings">
-      <h2>CHOOSE THE MOMENT</h2>
+      <h2>SELECT THE SNIPPET</h2>
       <div class="intents" role="group" aria-label="Passage intent">
         <button data-intent="balanced" aria-pressed="true" title="Balance sustained loudness, builds, repetition and boundaries">Balanced</button>
         <button data-intent="energy" aria-pressed="false" title="Find sustained intensity">Energy</button>
@@ -87,10 +90,18 @@
         </div>
       </details>
     </section>
-    <section id="resultCard" class="result" hidden aria-label="Rendered mix">
-      <div class="section-head"><h2>RENDERED MIX</h2><a id="download" class="button" download>Download WAV</a></div>
-      <audio id="player" controls aria-label="Rendered mix playback"></audio>
-      <p id="renderDetails" class="muted"></p>
+    <section class="result" aria-label="Save mix">
+      <div class="section-head"><h2>SAVE YOUR MIX</h2></div>
+      <div class="save-controls">
+        <label>Mix name<input id="mixName" value="My Mix" maxlength="200" /></label>
+        <label>Download format<select id="exportFormat"><option value="wav">WAV — recommended</option></select></label>
+        <button id="download" disabled>Download WAV</button>
+      </div>
+      <p id="exportHint" class="muted">Render your mashup, then name and download it here.</p>
+      <div id="resultCard" hidden>
+        <audio id="player" controls aria-label="Rendered mix playback"></audio>
+        <p id="renderDetails" class="muted"></p>
+      </div>
     </section>
     <footer><div id="status" class="status" role="status" aria-live="polite">Ready to import.</div></footer>
   </main>

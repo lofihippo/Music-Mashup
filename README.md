@@ -32,11 +32,14 @@ No cloud service, ffmpeg executable, or downloaded model weights are required.
 
 ## Editing
 
-1. **Import songs**. Valid imports enter the library and queue. Embedded cover art,
+1. **1. Browse songs**, then **2. Import songs** in the Track Library. Import stays
+   disabled until files are selected. Valid imports enter the library and queue. Embedded cover art,
    title, artist, and album are read locally; missing artwork uses a colorful fallback.
 2. Select a track in **Track Library**, or select an excerpt in **Mix Queue**.
    The overview shows where its cut falls in the song; the larger waveform shows
-   the kept range and neighboring audio.
+   the kept range and neighboring audio. Color follows bass/mid/treble content;
+   the solid envelope shows RMS energy and the thin outline shows peaks.
+   During playback a synchronized playhead follows the source on both views.
 3. Select **Balanced**, **Energy**, **Build → release**, or **Repeated passage**
    to request a new suggestion. **Find another passage** chooses an alternative
    when available. These actions intentionally replace the selected cut.
@@ -50,7 +53,9 @@ No cloud service, ffmpeg executable, or downloaded model weights are required.
 6. **Crossfade for all tracks** controls every join. The visible overlap and mix
    length account for the cap at half of each adjacent clip. Zero disables overlap.
    Individual fades and gain are under **Track fades & gain**.
-7. Set normalization in **Mix options**, then **Render mashup** and download the WAV.
+7. Set normalization in **Mix options**, then **Render mashup**. Under **Save your mix**,
+   enter the mix name and choose WAV (recommended), FLAC, MP3, OGG, or AIFF.
+   Available formats depend on the local encoder. Renaming does not require rendering again.
    Editing afterward marks the previous export as out of date.
 
 Automatic bounds are committed for rendering so export uses the times shown.
@@ -113,8 +118,10 @@ trimming); those latter modes do not perform phrase-aware highlight selection.
 - Inputs: WAV, FLAC, MP3, OGG/Opus, AIFF, AU, CAF, and W64 when supported by the
   installed libsndfile build. `/api/health` reports the actual extension list.
   AAC/M4A and WMA are not supported by this pipeline.
-- Web export is stereo PCM16 WAV. CLI formats are checked for the correct codec
-  and subtype before processing; availability depends on libsndfile.
+- Web renders use a stereo PCM16 WAV master for preview. Downloads can be WAV,
+  FLAC, MP3, OGG Vorbis, or AIFF when supported by libsndfile. Compressed exports
+  are encoded from that master, so their decoded peaks can differ from the WAV.
+  CLI formats are also checked for the correct codec and subtype before processing.
 - Cosine/sine equal-power crossfades, or CLI/API linear crossfades. Overlap is
   capped at half each adjacent excerpt to avoid triple overlaps. Cuts get 2 ms
   de-click ramps even when explicit fades are zero.

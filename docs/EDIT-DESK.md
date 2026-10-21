@@ -7,9 +7,17 @@ the right, and the mix queue below. Smaller screens reflow the panels.
 
 ## Audio and state
 
-- Real waveforms are bounded peak envelopes from the decoded stereo cache.
-  Channel peaks are combined without averaging away anti-phase audio. Overview
-  and zoom use the same data; waveform height is relative to the source peak.
+- Real waveforms use up to 12,000 peak/RMS bins from the decoded stereo cache.
+  Continuous filled paths replace wide bars; a solid RMS body reveals sustained
+  energy beneath the peak outline. A windowed FFT sums channel power before
+  measuring bass (<250 Hz), mids (250–4,000 Hz), and treble (>4,000 Hz).
+  Square-root band power mixes orange/purple/cyan colors without canceling
+  opposite-phase stereo. Overview and zoom share the same source-relative scale.
+  The versioned cache backfills older sources on demand. These are audio envelopes,
+  not individual sample oscillations or semantic verse/chorus labels.
+- Both waveform views outline the selected snippet and track the native audio
+  playhead. Animation frames update playback position, with media events as a
+  fallback; the source player seeks to the selected endpoint when audition ends.
 - The visible range comes from the same `MMState.decision` used by render.
   Queue duration/overlap calculations use sample counts and the renderer's
   half-neighbor cap. Fractional-sample rounding can differ by one sample at exact
@@ -28,6 +36,20 @@ the right, and the mix queue below. Smaller screens reflow the panels.
   render the WAV to hear those. Native media events make the audition stop
   approximate rather than sample accurate. Unsupported browser codecs can still
   be rendered by the backend.
+
+## Import and download
+
+Matching numbered Browse/Import buttons live in the Track Library. Selection
+count and disabled Import state make the two-step flow explicit. The settings
+panel is named Select the snippet. Mix name lives next to download options below
+the mix settings, and name-only edits do not invalidate rendered audio.
+
+WAV remains the preview master and recommended download. `/api/health` lists
+supported WAV, FLAC, MP3, OGG Vorbis, and AIFF encoders. `/export` accepts only an
+owned WAV master and an allowed format, encodes under the processing/storage
+limits, and reuses the resulting file for repeat downloads. Output ownership,
+MIME types, and range responses apply to every format. Lossy decoding may change
+peaks slightly; the source WAV is preserved. No external encoding service is used.
 
 ## Embedded artwork
 
@@ -55,9 +77,17 @@ cover queue idempotency, preserved edits/order, actual overlap caps, zero overla
 and consistent waveform/export decisions. Real-song subjective passage quality
 still needs the listening benchmark described in the earlier implementation notes.
 
-Validated locally: 84 Python tests, 8 Node state tests, and a wheel containing
+Initial implementation validated with 84 Python tests, 8 Node state tests, and a wheel containing
 the new media module and GUI assets. Browser smoke checks used generated tagged
 and untagged FLAC files: import, artwork/fallback, intent analysis, live manual
 trimming, queue removal/re-addition, duplicate prevention, keyboard reordering,
 zero-overlap WAV rendering, reload persistence, excerpt playback, and 375/900px
 responsive layouts. The test project was isolated from the user's work folder.
+
+Waveform/download follow-up: 86 Python tests and 8 Node tests pass, including
+all advertised encoders, foreign-session denial, invalid formats, and spectral
+color/RMS checks using opposite-phase tones and silence. Browser checks with
+No Money and All My Friends verified Browse→Import, real covers, synchronized
+playheads, a 0.5-second snippet stopping at its endpoint, rendering, and a named
+MP3 download that decoded as 30.3 seconds of 44.1 kHz stereo. Desktop and 375px
+layouts were inspected in a separate project.

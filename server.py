@@ -141,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
             self._check_origin()
             path = unquote(urlparse(self.path).path)
             if post:
-                if path in ("/upload", "/analysis", "/render"):
+                if path in ("/upload", "/analysis", "/render", "/export"):
                     acquired = _jobs.acquire(blocking=False)
                     if not acquired:
                         raise RequestError(
@@ -151,6 +151,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/upload": self._handle_upload,
                     "/analysis": self._handle_analysis,
                     "/render": self._handle_render,
+                    "/export": self._handle_export,
                     "/project": self._save_project,
                     "/remove": self._remove,
                     "/cleanup": self._cleanup,
@@ -193,6 +194,7 @@ class Handler(BaseHTTPRequestHandler):
                     backend="numpy/soundfile",
                     analysis_version=analysis.ANALYSIS_VERSION,
                     import_extensions=sorted(audio.SUPPORTED_EXTENSIONS),
+                    export_formats=audio.export_formats(),
                 )
             )
         elif path == "/project":
@@ -208,7 +210,7 @@ class Handler(BaseHTTPRequestHandler):
             name = path.removeprefix("/audio/")
             if not _get_store().owns_output(self._session(), name):
                 raise RequestError("Unknown output in this session.", 404)
-            self._serve_file(OUTPUT_DIR / name, "audio/wav")
+            self._serve_file(OUTPUT_DIR / name, mimetypes.guess_type(name)[0] or "application/octet-stream")
         elif path.startswith("/source/"):
             record = _get_store().source(self._session(), path.removeprefix("/source/"))
             self._serve_file(
@@ -422,6 +424,35 @@ class Handler(BaseHTTPRequestHandler):
                 analysis_version=analysis.ANALYSIS_VERSION,
             )
         )
+
+    def _handle_export(self):
+        payload, sid = self._read_json(), self._session()
+        name, fmt = payload.get("file"), payload.get("format", "wav")
+        if not isinstance(name, str) or not _get_store().owns_output(sid, name):
+            raise RequestError("Unknown output in this session.", 404)
+        if not isinstance(fmt, str) or fmt not in {f["id"] for f in audio.export_formats()}:
+            raise RequestError("Unsupported export format.")
+        # Always encode from the rendered lossless master, never another lossy export.
+        if Path(name).suffix != ".wav":
+            raise RequestError("Export requires the rendered WAV master.")
+        if fmt == "wav":
+            self._send_json(dict(file=name, format=fmt))
+            return
+        target = f"{Path(name).stem}.{fmt}"
+        with _get_store().lock:
+            if not _get_store().owns_output(sid, target) or not (OUTPUT_DIR / target).exists():
+                data = audio.read(OUTPUT_DIR / name)
+                if _get_store().disk_bytes() + data.nbytes + 65536 > MAX_STORAGE_BYTES:
+                    raise RequestError("Local output storage quota exceeded.")
+                try:
+                    audio.write(OUTPUT_DIR / target, data)
+                    if _get_store().disk_bytes() > MAX_STORAGE_BYTES:
+                        raise RequestError("Local output storage quota exceeded.")
+                    _get_store().add_output(sid, target)
+                except Exception:
+                    (OUTPUT_DIR / target).unlink(missing_ok=True)
+                    raise
+        self._send_json(dict(file=target, format=fmt))
 
     def _remove(self):
         payload = self._read_json()

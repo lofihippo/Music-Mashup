@@ -12,7 +12,7 @@ import threading
 import time
 import uuid
 import numpy as np
-from . import audio, analysis, metadata
+from . import audio, analysis, metadata, waveform
 
 MAX_SESSION_BYTES = 1024**3
 MAX_STORAGE_BYTES = 4 * 1024**3
@@ -185,20 +185,13 @@ class Store:
 
     def waveform(self, sid, uid):
         record = self.source(sid, uid)
-        path = self.cache / f"{record['hash']}-waveform-v1.json"
+        path = self.cache / f"{record['hash']}-{waveform.VERSION}.json"
         with self.lock:
             if path.exists():
                 return json.loads(path.read_text())
             data = self.data(sid, uid)
-            count = min(2400, len(data))
-            edges = np.linspace(0, len(data), count + 1, dtype=int)
-            # Per-channel absolute peak avoids cancellation; each chunk bounds memory.
-            peaks = [
-                round(float(np.max(np.abs(data[a:b]))), 5)
-                for a, b in zip(edges[:-1], edges[1:])
-            ]
-            value = dict(duration_s=record["duration_s"], peaks=peaks)
-            if self.disk_bytes() + 64_000 <= MAX_STORAGE_BYTES:
+            value = waveform.extract(data)
+            if self.disk_bytes() + len(json.dumps(value)) <= MAX_STORAGE_BYTES:
                 atomic_json(path, value)
             return value
 

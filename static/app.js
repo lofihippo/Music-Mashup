@@ -15,7 +15,7 @@ const colors = [
   ["#ac407c", "#ed9fc9"], ["#537b25", "#b5d881"],
 ];
 let saveTimer, saveChain = Promise.resolve(), sourceId = null, auditionEnd = null;
-let draggedId = null;
+let draggedId = null, renderedMaster = null;
 const numeric = (selector, fallback) =>
   $(selector).value === "" ? fallback : Number($(selector).value);
 const selected = () => state.clips.find(c => c.id === state.selected) ||
@@ -119,6 +119,8 @@ function updateDisabled() {
   document.querySelectorAll("button,input,select").forEach(el => {
     el.disabled = state.busy || el.dataset.edge === "true";
   });
+  $("#uploadBtn").disabled = state.busy || !$("#files").files.length;
+  $("#download").disabled = state.busy || !renderedMaster;
   const clip = selected();
   document.querySelectorAll(".controls button,.controls input").forEach(el => {
     el.disabled = state.busy || !clip;
@@ -272,45 +274,100 @@ function drawWaveforms() {
   const mix = timing(), index = state.clips.indexOf(clip);
   const left = index > 0 ? mix?.overlaps[index - 1] || 0 : 0;
   const right = index >= 0 && index < state.clips.length - 1 ? mix?.overlaps[index] || 0 : 0;
-  $("#overlapHint").textContent = index < 0 ? "Add to queue to preview overlaps" : `Overlap: ${left.toFixed(1)}s in / ${right.toFixed(1)}s out`;
+  $("#overlapHint").textContent = index < 0 ? "Add to queue to preview overlaps" : `Striped overlap: ${left.toFixed(1)}s in / ${right.toFixed(1)}s out`;
   for (const [selector, tickSelector, zoom] of [["#overview", "#overviewTicks", false], ["#waveform", "#zoomTicks", true]]) {
     const svg = $(selector), width = Math.max(1, svg.clientWidth), height = svg.clientHeight;
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`); svg.replaceChildren();
-    const duration = file?.duration_s || 0, context = cut ? Math.max(2, Math.min(16, cut.length)) : 0;
+    const duration = file?.duration_s || 0, context = cut ? Math.max(2, Math.min(16, cut.length * .35)) : 0;
     const from = zoom && cut ? Math.max(0, cut.start - context) : 0;
     const to = zoom && cut ? Math.min(duration, cut.end + context) : duration;
     const span = to - from, x = t => span ? (t - from) / span * width : 0;
-    svg.setAttribute("aria-label", `${zoom ? "Excerpt" : "Full track"} waveform${cut ? `, keeping ${time(cut.start, 2)} to ${time(cut.end, 2)}` : ", no cut selected"}`);
+    svg.dataset.from = from; svg.dataset.to = to; svg.dataset.width = width;
+    svg.setAttribute("aria-label", `${zoom ? "Snippet detail" : "Full track"} waveform${cut ? `, keeping ${time(cut.start, 2)} to ${time(cut.end, 2)}` : ", no cut selected"}`);
+    const defs = svgNode("defs", {}), gradient = svgNode("linearGradient", {id: svg.id + "Color", x1: "0%", x2: "100%", y1: "0%", y2: "0%"});
+    defs.append(gradient); svg.append(defs);
+    // Thin reference lines make quiet sections and the center line easier to read.
+    for (const ratio of [.25, .5, .75]) svg.append(svgNode("line", {x1: 0, x2: width,
+      y1: height * ratio, y2: height * ratio, stroke: "var(--line)", opacity: .25}));
     if (data && span > 0) {
-      const count = Math.max(1, Math.floor(width / 4)), peakMax = Math.max(.001, ...data.peaks);
+      const count = Math.max(2, Math.ceil(width)), peakMax = Math.max(.001, ...data.peaks);
+      const outer = [], inner = [];
       for (let i = 0; i < count; i++) {
         const a = from + span * i / count, b = from + span * (i + 1) / count;
-        const first = Math.floor(a / duration * data.peaks.length);
-        const last = Math.max(first + 1, Math.ceil(b / duration * data.peaks.length));
-        let peak = 0; for (let j = first; j < Math.min(last, data.peaks.length); j++) peak = Math.max(peak, data.peaks[j]);
-        const h = peak / peakMax * (height - 12), kept = cut && b > cut.start && a < cut.end;
-        svg.append(svgNode("rect", { x: i * width / count, y: (height - h) / 2,
-          width: Math.max(1, width / count - 1.5), height: h,
-          fill: "var(--track)", opacity: kept ? .9 : .22 }));
+        const first = Math.min(data.peaks.length - 1, Math.floor(a / duration * data.peaks.length));
+        const last = Math.min(data.peaks.length, Math.max(first + 1, Math.ceil(b / duration * data.peaks.length)));
+        let peak = 0, energy = 0, bands = [0, 0, 0];
+        for (let j = first; j < last; j++) {
+          peak = Math.max(peak, data.peaks[j]); energy += (data.rms?.[j] ?? data.peaks[j] * .65) ** 2;
+          bands = bands.map((v, k) => v + (data.bands?.[j]?.[k] ?? 1/3));
+        }
+        const xx = i * width / (count - 1), scale = (height - 20) / (2 * peakMax);
+        outer.push([xx, peak * scale]); inner.push([xx, Math.sqrt(energy / (last - first)) * scale]);
+        if (i % 6 === 0 || i === count - 1) {
+          const total = bands.reduce((a, b) => a + b, 0) || 1;
+          const rgb = [0, 1, 2].map(k => Math.round(bands.reduce((v, w, band) =>
+            v + w * [[230,142,49],[180,91,202],[37,158,204]][band][k], 0) / total));
+          gradient.append(svgNode("stop", {offset: `${100 * i / (count - 1)}%`, "stop-color": `rgb(${rgb.join(",")})`}));
+        }
       }
+      const envelope = points => "M" + points.map(([xx, h]) => `${xx.toFixed(2)},${(height/2-h).toFixed(2)}`).join(" L") +
+        " L" + [...points].reverse().map(([xx, h]) => `${xx.toFixed(2)},${(height/2+h).toFixed(2)}`).join(" L") + " Z";
+      svg.append(svgNode("path", {d: envelope(outer), fill: `url(#${svg.id}Color)`, "fill-opacity": .24,
+        stroke: `url(#${svg.id}Color)`, "stroke-width": .65, "stroke-opacity": .8}));
+      svg.append(svgNode("path", {d: envelope(inner), fill: `url(#${svg.id}Color)`}));
     }
     if (cut && span > 0) {
-      svg.append(svgNode("rect", { x: x(cut.start), y: 0, width: x(cut.end) - x(cut.start),
-        height, fill: "var(--track)", opacity: .13 }));
-      for (const t of [cut.start, cut.end]) svg.append(svgNode("line", {
-        x1: x(t), x2: x(t), y1: 0, y2: height, stroke: "var(--track)", "stroke-width": 2 }));
+      for (const [a,b] of [[from,cut.start],[cut.end,to]]) if (b > a)
+        svg.append(svgNode("rect", {x:x(a), y:0, width:x(b)-x(a), height, fill:"var(--wave)", opacity:.58}));
+      svg.append(svgNode("rect", {x:x(cut.start), y:1, width:x(cut.end)-x(cut.start), height:height-2,
+        fill:"var(--track)", "fill-opacity":.06, stroke:"var(--track)", "stroke-width":2}));
       if (zoom) {
-        const defs = svgNode("defs", {}), pattern = svgNode("pattern", {
-          id: "fadePattern", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(35)" });
-        pattern.append(svgNode("line", { x1: 0, x2: 0, y1: 0, y2: 6, stroke: "var(--track)", "stroke-width": 2 }));
-        defs.append(pattern); svg.append(defs);
-        for (const [a, b] of [[cut.start, cut.start + left], [cut.end - right, cut.end]])
-          if (b > a) svg.append(svgNode("rect", { x: x(a), y: 0, width: x(b) - x(a), height, fill: "url(#fadePattern)" }));
+        const pattern = svgNode("pattern", {id:"fadePattern", width:6, height:6, patternUnits:"userSpaceOnUse", patternTransform:"rotate(35)"});
+        pattern.append(svgNode("line", {x1:0,x2:0,y1:0,y2:6,stroke:"var(--track)","stroke-width":2}));
+        defs.append(pattern);
+        for (const [a,b] of [[cut.start,cut.start+left],[cut.end-right,cut.end]]) if (b > a)
+          svg.append(svgNode("rect", {x:x(a),y:0,width:x(b)-x(a),height,fill:"url(#fadePattern)",opacity:.5}));
+        for (const [t,label,anchor] of [[cut.start,"IN","start"],[cut.end,"OUT","end"]]) {
+          const text = svgNode("text", {x:x(t)+(anchor === "start" ? 5 : -5), y:13, fill:"var(--text)",
+            "font-size":10,"font-weight":700,"text-anchor":anchor}); text.textContent=label; svg.append(text);
+        }
       }
     }
+    const progress = svgNode("rect", {class:"played-region",x:0,y:0,width:0,height,fill:"var(--accent)",opacity:.15});
+    const head = svgNode("g", {class:"playhead",visibility:"hidden"});
+    head.append(svgNode("line", {x1:0,x2:0,y1:0,y2:height,stroke:"var(--wave)","stroke-width":5}),
+      svgNode("line", {x1:0,x2:0,y1:0,y2:height,stroke:"var(--text)","stroke-width":2}),
+      svgNode("path", {d:"M-5,0 L5,0 L0,7 Z",fill:"var(--text)"}));
+    svg.append(progress,head);
     const ticks = $(tickSelector); ticks.replaceChildren();
-    if (duration) for (let i = 0; i < 5; i++) ticks.append(node("span", "", time(from + span * i / 4, 0)));
+    if (duration) for (let i=0;i<5;i++) ticks.append(node("span","",time(from+span*i/4,0)));
   }
+  drawPlayhead();
+}
+let playbackFrame = null;
+function drawPlayhead() {
+  const player = $("#sourcePlayer"), cut = selected() && range(selected()), position = player.currentTime || 0;
+  for (const svg of [$("#overview"),$("#waveform")]) {
+    const from = Number(svg.dataset.from), to = Number(svg.dataset.to), width = Number(svg.dataset.width);
+    const head = svg.querySelector(".playhead"), progress = svg.querySelector(".played-region");
+    if (!head || !(to > from)) continue;
+    head.setAttribute("visibility", sourceId && position >= from && position <= to ? "visible" : "hidden");
+    head.setAttribute("transform", `translate(${(position-from)/(to-from)*width},0)`);
+    const start = cut ? Math.max(from,cut.start) : from;
+    const end = Math.max(start,Math.min(position,cut ? cut.end : to,to));
+    progress.setAttribute("x", (start-from)/(to-from)*width);
+    progress.setAttribute("width", Math.max(0,(end-start)/(to-from)*width));
+  }
+  $("#playbackPosition").textContent = sourceId ? `${player.paused ? "Paused" : auditionEnd != null ? "Playing snippet" : "Playing source"} · ${time(position,2)}${cut && position >= cut.start && position <= cut.end ? ` · snippet ${time(position-cut.start,2)} / ${time(cut.length,2)}` : ""}` : "Play excerpt to follow the playhead on both waveforms.";
+}
+function animatePlayback() {
+  cancelAnimationFrame(playbackFrame);
+  const player = $("#sourcePlayer");
+  if (auditionEnd != null && player.currentTime >= auditionEnd) {
+    const end = auditionEnd; stopAudition(); player.currentTime = end;
+  }
+  drawPlayhead();
+  if (!player.paused) playbackFrame = requestAnimationFrame(animatePlayback);
 }
 function renderUi() { renderLibrary(); renderQueue(); renderEditor(); updateDisabled(); }
 
@@ -397,6 +454,15 @@ $("#queueAll").addEventListener("click", async () => {
   renderUi(); persist(); setBusy(false);
   setStatus(errors.join(" | ") || "All missing tracks added in library order.", errors.length ? "error" : "");
 });
+function updateImportSelection() {
+  const files = [...$("#files").files];
+  $("#importHint").textContent = files.length ? `${files.length} song${files.length === 1 ? "" : "s"} selected — click Import songs to add them.` : "Browse for songs, then import your selection.";
+  $("#importHint").title = files.map(f => f.name).join("\n");
+  $(".import-controls").classList.toggle("ready", files.length > 0);
+  updateDisabled();
+}
+$("#browseBtn").addEventListener("click", () => $("#files").click());
+$("#files").addEventListener("change", updateImportSelection);
 $("#uploadBtn").addEventListener("click", async () => {
   if (state.busy || !$("#files").files.length || !validInputs()) return;
   setBusy(true); setStatus("Importing audio and artwork…");
@@ -409,7 +475,7 @@ $("#uploadBtn").addEventListener("click", async () => {
       state.files.push(file); const clip = draft(file); added.push(clip);
       if (state.clips.length < 100) state.clips.push(clip);
     }
-    $("#files").value = "";
+    $("#files").value = ""; updateImportSelection();
     if (!selected() && added.length) state.selected = added[0].id;
     renderUi(); persist(); await choose(selected());
     errors.push(...await analyzeMissing(added));
@@ -424,8 +490,9 @@ $("#crossfade").addEventListener("input", e => {
   $("#crossfadeSlider").value = e.target.value; updateMix();
 });
 $("#crossfadeSlider").addEventListener("input", e => { $("#crossfade").value = e.target.value; updateMix(); });
-for (const selector of ["#normalize", "#targetLufs", "#beforeS", "#mixName"])
+for (const selector of ["#normalize", "#targetLufs", "#beforeS"])
   $(selector).addEventListener("change", () => { if (validInputs()) persist(); });
+$("#mixName").addEventListener("input", () => persist(false));
 $("#detect").addEventListener("change", async () => {
   if (state.busy) return;
   setBusy(true); const errors = await analyzeMissing(state.clips);
@@ -441,9 +508,11 @@ $("#previewBtn").addEventListener("click", async () => {
   } catch { stopAudition(); setStatus("This browser cannot preview the source format. Rendering to WAV still works.", "error"); }
 });
 $("#sourcePlayer").addEventListener("timeupdate", () => {
-  if (auditionEnd != null && $("#sourcePlayer").currentTime >= auditionEnd) stopAudition();
+  animatePlayback();
 });
-$("#sourcePlayer").addEventListener("pause", () => { auditionEnd = null; $("#previewBtn").textContent = "Play excerpt"; });
+$("#sourcePlayer").addEventListener("pause", () => { auditionEnd = null; $("#previewBtn").textContent = "Play excerpt"; cancelAnimationFrame(playbackFrame); drawPlayhead(); });
+$("#sourcePlayer").addEventListener("play", animatePlayback);
+$("#sourcePlayer").addEventListener("seeked", drawPlayhead);
 $("#renderBtn").addEventListener("click", async () => {
   if (state.busy || !state.clips.length || !validInputs()) return;
   stopAudition(); setBusy(true); setStatus("Rendering selected cuts…");
@@ -452,12 +521,30 @@ $("#renderBtn").addEventListener("click", async () => {
     await saveNow();
     const meta = await post("/render", { name: $("#mixName").value || "My Mix", ...s,
       clips: state.clips.map(c => core.decision(c, s.detect)) });
-    $("#player").src = $("#download").href = url("audio", meta.file);
-    $("#download").download = ($("#mixName").value || "My Mix") + ".wav";
+    renderedMaster = meta.file;
+    $("#player").src = url("audio", meta.file);
+    $("#exportHint").textContent = "Choose a name and format, then download your mix. Compressed formats may vary slightly from the WAV preview.";
     $("#resultCard").hidden = false;
     $("#renderDetails").textContent = `${time(meta.duration_s)} · ${meta.warnings.join(" ")}`;
     setStatus(`Rendered ${meta.duration_s.toFixed(2)} seconds.`, "ok");
   } catch (e) { setStatus("Render failed: " + e.message, "error"); }
+  finally { setBusy(false); }
+});
+$("#exportFormat").addEventListener("change", () => {
+  $("#download").textContent = "Download " + $("#exportFormat").value.toUpperCase();
+});
+$("#download").addEventListener("click", async () => {
+  if (!renderedMaster || state.busy) return;
+  const format = $("#exportFormat").value;
+  setBusy(true); setStatus(`Preparing ${format.toUpperCase()} download…`);
+  try {
+    const result = await post("/export", {file: renderedMaster, format});
+    const link = document.createElement("a");
+    link.href = url("audio", result.file);
+    link.download = ($("#mixName").value.trim() || "My Mix").replace(/[\/\\:*?"<>|]/g, "_") + "." + format;
+    document.body.append(link); link.click(); link.remove();
+    setStatus(`${format.toUpperCase()} download ready.`, "ok");
+  } catch (e) { setStatus("Export failed: " + e.message, "error"); }
   finally { setBusy(false); }
 });
 new ResizeObserver(drawWaveforms).observe($(".editor"));
@@ -466,6 +553,9 @@ async function init() {
   try {
     const health = await api("/api/health"); state.analysisVersion = health.analysis_version;
     $("#files").accept = health.import_extensions.join(",");
+    $("#exportFormat").replaceChildren(...(health.export_formats || [{id:"wav",label:"WAV — recommended"}]).map(f => {
+      const option = node("option", "", f.label); option.value = f.id; return option;
+    }));
     const remote = await api("/project");
     let local;
     try { local = JSON.parse(localStorage.getItem("mm_project_v3") || localStorage.getItem("mm_project_v2")); } catch {}

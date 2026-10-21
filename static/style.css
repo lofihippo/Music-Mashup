@@ -32,7 +32,10 @@ h1, .section-head h2, .controls h2, .mix-settings h2 { font-size: 11px; letter-s
 .desk { display: grid; grid-template-columns: 210px minmax(0, 1fr) 240px; max-width: 1600px; margin: auto; min-height: 100vh; align-content: start; }
 .chrome, .project-bar, .sequence, .mix-settings, .result, footer { grid-column: 1 / -1; }
 .chrome { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 14px 22px; background: var(--control); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.import-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.import-controls { display: grid; gap: 8px; padding-bottom: 16px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+.import-controls button { text-align: left; font-weight: 700; font-size: 12px; }
+#importHint { overflow-wrap: anywhere; }
+.import-controls.ready #uploadBtn { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
 .project-bar { padding: 16px 20px; display: flex; align-items: center; gap: 14px; }
 .project-name input { font-size: 20px; font-weight: 700; width: 240px; max-width: 100%; }
 #sourceCount { color: var(--muted); font-size: 12px; }
@@ -60,8 +63,13 @@ h1, .section-head h2, .controls h2, .mix-settings h2 { font-size: 11px; letter-s
 #trackArtist { color: var(--muted); font-size: 12px; }
 .eyebrow { font: 11px ui-monospace, monospace; color: var(--muted); }
 #waveStatus { margin-top: 12px; min-height: 18px; }
-.overview, .waveform { display: block; width: 100%; height: 52px; margin-top: 10px; overflow: hidden; }
+.overview, .waveform { display: block; width: 100%; height: 100px; margin-top: 10px; overflow: hidden; }
 .waveform { height: 180px; }
+.wave-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; color: var(--muted); font-size: 10px; margin-top: 8px; }
+.playback-position { font: 11px ui-monospace, monospace; margin-top: 14px; color: var(--muted); min-height: 18px; }
+.frequency-key { display: inline-flex; align-items: center; gap: 6px; }
+.frequency-key i { width: 42px; height: 8px; border-radius: 2px; background: linear-gradient(90deg,#e68e31,#b45bca,#259ecc); }
+.playhead { pointer-events: none; }
 .ticks { display: flex; justify-content: space-between; gap: 4px; border-top: 1px solid var(--line); padding-top: 5px; color: var(--muted); font: 11px ui-monospace, monospace; }
 .range-readout { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 22px; font: 15px ui-monospace, monospace; color: var(--accent); }
 .wave-key { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 12px; font-size: 11px; color: var(--muted); }
@@ -102,6 +110,12 @@ summary { cursor: pointer; padding: 10px 0; }
 .option-fields label { display: flex; align-items: center; gap: 8px; }
 .option-fields input[type=number] { width: 80px; }
 .result { padding: 20px 22px; border-top: 1px solid var(--line); }
+.save-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; }
+.save-controls label { display: grid; gap: 6px; font-size: 12px; min-width: 0; }
+.save-controls label:first-child { flex: 1; }
+.save-controls input, .save-controls select { width: 100%; }
+#exportHint { margin: 10px 0 16px; }
+#resultCard audio { margin-bottom: 8px; }
 footer { padding: 14px 22px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .status { overflow-wrap: anywhere; }
 .status.error { color: var(--danger); }
@@ -135,5 +149,6 @@ footer { padding: 14px 22px; border-top: 1px solid var(--line); font-size: 12px;
   .sequence { padding: 16px; }
   #clipList { grid-template-columns: 1fr; }
   .option-fields { display: grid; }
+  .save-controls { display: grid; grid-template-columns: minmax(0, 1fr); }
 }
 @media (pointer: coarse) { button, .button, summary { min-height: 44px; } input, select { font-size: 16px; } }

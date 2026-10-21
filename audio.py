@@ -118,6 +118,20 @@ def write(path, data, sr=TARGET_SR, subtype=None):
     sf.write(path, peak_safe(data), sr, format=fmt, subtype=subtype)
 
 
+def export_formats():
+    """Only advertise encoders supported by the installed libsndfile."""
+    available = []
+    for ext, label in [("wav", "WAV — recommended"), ("flac", "FLAC — lossless, smaller"),
+                       ("mp3", "MP3 — compressed"), ("ogg", "OGG Vorbis — compressed"),
+                       ("aiff", "AIFF — uncompressed")]:
+        try:
+            output_subtype("mix." + ext)
+        except AudioError:
+            continue
+        available.append(dict(id=ext, label=label))
+    return available
+
+
 def duration_s(data, sr=TARGET_SR):
     return len(data) / float(sr) if data is not None else 0.0
 
